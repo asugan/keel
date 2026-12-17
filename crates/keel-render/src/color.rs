@@ -57,7 +57,7 @@ impl From<Color> for wgpu::Color {
     }
 }
 
-fn srgb_to_linear(v: u8) -> f32 {
+pub(crate) fn srgb_to_linear(v: u8) -> f32 {
     let c = f32::from(v) / 255.0;
     if c <= 0.04045 {
         c / 12.92
@@ -66,7 +66,7 @@ fn srgb_to_linear(v: u8) -> f32 {
     }
 }
 
-fn linear_to_srgb(v: f32) -> u8 {
+pub(crate) fn linear_to_srgb(v: f32) -> u8 {
     let c = v.clamp(0.0, 1.0);
     let s = if c <= 0.003_130_8 {
         c * 12.92

@@ -69,23 +69,50 @@ impl Image {
         Ok(out)
     }
 
-    /// Decodes an 8-bit RGBA PNG, e.g. one written by [`Image::encode_png`].
+    /// Decodes a PNG of any colour type and bit depth (RGB, greyscale,
+    /// palette, 16-bit, with or without alpha) into RGBA8. Values are kept
+    /// as stored; the file's gamma or colour profile is not applied.
     pub fn decode_png(bytes: &[u8]) -> Result<Self, RenderError> {
-        let decoder = png::Decoder::new(Cursor::new(bytes));
+        let mut decoder = png::Decoder::new(Cursor::new(bytes));
+        decoder.set_transformations(png::Transformations::normalize_to_color8());
         let mut reader = decoder.read_info().map_err(png_error)?;
         let size = reader
             .output_buffer_size()
             .ok_or_else(|| RenderError::Png("image too large".into()))?;
         let mut buf = vec![0; size];
         let info = reader.next_frame(&mut buf).map_err(png_error)?;
-        if info.color_type != png::ColorType::Rgba || info.bit_depth != png::BitDepth::Eight {
+        buf.truncate(info.buffer_size());
+        if info.bit_depth != png::BitDepth::Eight {
             return Err(RenderError::Png(format!(
-                "expected 8-bit RGBA, got {:?} {:?}",
-                info.bit_depth, info.color_type
+                "unexpected {:?} output after normalising to 8 bits",
+                info.bit_depth
             )));
         }
-        buf.truncate(info.buffer_size());
-        Ok(Self::from_rgba8(info.width, info.height, buf))
+        let pixels = match info.color_type {
+            png::ColorType::Rgba => buf,
+            png::ColorType::Rgb => buf
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .flat_map(|&[r, g, b]| [r, g, b, 255])
+                .collect(),
+            png::ColorType::GrayscaleAlpha => buf
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .flat_map(|&[v, a]| [v, v, v, a])
+                .collect(),
+            png::ColorType::Grayscale => buf.iter().flat_map(|&v| [v, v, v, 255]).collect(),
+            png::ColorType::Indexed => {
+                return Err(RenderError::Png("palette was not expanded".into()));
+            }
+        };
+        Ok(Self::from_rgba8(info.width, info.height, pixels))
+    }
+
+    /// Reads and decodes a PNG file. See [`Image::decode_png`].
+    pub fn load_png(path: impl AsRef<Path>) -> Result<Self, RenderError> {
+        Self::decode_png(&std::fs::read(path)?)
     }
 
     /// Writes the image as a PNG file, creating parent directories.
@@ -113,6 +140,39 @@ mod tests {
         let image = Image::from_rgba8(3, 2, pixels);
         let decoded = Image::decode_png(&image.encode_png().unwrap()).unwrap();
         assert_eq!(decoded, image);
+    }
+
+    fn encode(width: u32, height: u32, color: png::ColorType, data: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut encoder = png::Encoder::new(&mut out, width, height);
+        encoder.set_color(color);
+        encoder.set_depth(png::BitDepth::Eight);
+        if color == png::ColorType::Indexed {
+            encoder.set_palette(vec![255, 0, 0, 0, 0, 255]);
+            encoder.set_trns(vec![255, 0]);
+        }
+        let mut writer = encoder.write_header().unwrap();
+        writer.write_image_data(data).unwrap();
+        writer.finish().unwrap();
+        out
+    }
+
+    #[test]
+    fn decodes_rgb_grey_and_palette_to_rgba() {
+        let rgb =
+            Image::decode_png(&encode(2, 1, png::ColorType::Rgb, &[1, 2, 3, 4, 5, 6])).unwrap();
+        assert_eq!(rgb.pixels(), [1, 2, 3, 255, 4, 5, 6, 255]);
+
+        let grey = Image::decode_png(&encode(2, 1, png::ColorType::Grayscale, &[7, 9])).unwrap();
+        assert_eq!(grey.pixels(), [7, 7, 7, 255, 9, 9, 9, 255]);
+
+        let grey_alpha =
+            Image::decode_png(&encode(1, 1, png::ColorType::GrayscaleAlpha, &[50, 60])).unwrap();
+        assert_eq!(grey_alpha.pixels(), [50, 50, 50, 60]);
+
+        // Palette entry 1 is blue and fully transparent via tRNS.
+        let indexed = Image::decode_png(&encode(2, 1, png::ColorType::Indexed, &[0, 1])).unwrap();
+        assert_eq!(indexed.pixels(), [255, 0, 0, 255, 0, 0, 255, 0]);
     }
 
     #[test]

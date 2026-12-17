@@ -17,6 +17,8 @@ pub enum RenderError {
     OutOfMemory(String),
     /// Reading pixels back from the GPU failed.
     Readback(String),
+    /// A texture could not be created, e.g. it is too large.
+    Texture(String),
     /// Encoding or decoding a PNG failed.
     Png(String),
     Io(std::io::Error),
@@ -35,6 +37,7 @@ impl fmt::Display for RenderError {
             Self::Validation(msg) => write!(f, "wgpu validation error: {msg}"),
             Self::OutOfMemory(msg) => write!(f, "GPU out of memory: {msg}"),
             Self::Readback(msg) => write!(f, "GPU readback failed: {msg}"),
+            Self::Texture(msg) => write!(f, "texture error: {msg}"),
             Self::Png(msg) => write!(f, "PNG error: {msg}"),
             Self::Io(err) => write!(f, "I/O error: {err}"),
         }

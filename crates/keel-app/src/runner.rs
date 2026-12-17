@@ -174,6 +174,14 @@ impl<G: Game> Runner<G> {
 
         let is_last = self.config.frames == Some(state.frames + 1);
         let capture = is_last && self.config.screenshot.is_some();
+        let size = state.surface.size();
+        if size.0 > 0 && size.1 > 0 {
+            state.game.prepare(&Context {
+                gpu: &state.gpu,
+                surface_format: state.surface.format(),
+                size,
+            });
+        }
         let clear = state.game.clear_color();
         state.window.pre_present_notify();
         let game = &mut state.game;

@@ -6,7 +6,8 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-png = "0.18"
+bytemuck = "1.25.2"
+png = "0.18.1"
 wgpu = { version = "31.0.1", default-features = false, features = ["std", "vulkan", "metal", "dx12", "gles", "wgsl", "webgpu"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]

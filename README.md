@@ -23,7 +23,7 @@ Keel has no editor and no GUI tooling. Everything is code, plain-text data and c
 | Path | Purpose |
 |---|---|
 | `crates/keel-core` | Platform-independent core: clock, simulation loop. No window, GPU or audio. |
-| `crates/keel-render` | wgpu rendering: offscreen targets read back as PNG, window surfaces with frame capture. |
+| `crates/keel-render` | wgpu rendering: instanced sprite batch and 2D camera, offscreen targets read back as PNG, window surfaces with frame capture. |
 | `crates/keel-app` | winit window, event loop and fixed-step game loop. Implement `Game`, call `run`. |
 
 Planned crates: `keel-audio`, `keel-cli`, `keel-mcp`.
@@ -50,6 +50,35 @@ cargo run -p keel-app --example triangle -- --frames 60 --size 480x270 --screens
 | `--json` | Print the report (implied by `--frames`). |
 
 On exit the game prints one JSON line: adapter, surface format, present mode, size, frames, simulation ticks, startup time, frame interval and CPU time statistics, screenshot path and error. The exit code is non-zero on failure.
+
+## Drawing sprites
+
+`SpriteBatch` draws textured, tinted, rotated quads with GPU instancing: one draw call per run of consecutive sprites that share a texture. Put frames in an atlas and push sprites grouped by texture where the draw order allows it.
+
+```rust
+// Once: create the batch and upload textures (any PNG colour type).
+let mut batch = SpriteBatch::new(gpu, surface_format);
+let hero = batch.add_texture(gpu, &Image::load_png("hero.png")?, Filter::Nearest)?;
+
+// Every frame, in Game::prepare: queue back to front, then upload.
+batch.clear();
+batch.push(&Sprite::new(hero, [100.0, 80.0], [32.0, 32.0]).with_pivot([0.5, 0.5]).with_rotation(0.3));
+batch.rect([0.0, 0.0], [320.0, 16.0], Color::rgba(0.0, 0.0, 0.0, 0.5));
+batch.prepare(gpu, &Camera2d::screen(width, height));
+
+// In Game::render:
+batch.draw(pass);
+```
+
+World coordinates have `y` down; `Camera2d::screen` maps one unit to one pixel with `(0, 0)` at the top left, and `Camera2d::new(center, viewport)` with `zoom` shows any world area. Textures are premultiplied on upload, so linear filtering has no dark or coloured fringes.
+
+Stress test (10 000 sprites by default):
+
+```sh
+KEEL_SPRITES=100000 cargo run --release -p keel-app --example sprites -- --frames 600 --no-vsync
+```
+
+On a GTX 1060, 10 000 sprites take about 0.6 ms per frame and 100 000 about 3.6 ms, simulation included.
 
 ## Headless rendering
 

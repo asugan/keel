@@ -16,11 +16,11 @@ mod report;
 mod runner;
 
 pub use config::Config;
-pub use keel_render::{Color, Gpu, wgpu};
+pub use keel_render::{Camera2d, Color, Filter, Gpu, Image, Sprite, SpriteBatch, TextureId, wgpu};
 pub use report::{FrameStats, RunReport};
 pub use runner::{AppError, run};
 
-/// What a game gets when it is created.
+/// What a game gets when it is created and before each frame.
 pub struct Context<'a> {
     pub gpu: &'a Gpu,
     /// Format of the window surface; pipelines must target it.
@@ -45,6 +45,13 @@ pub trait Game: Sized + 'static {
     /// Colour the frame is cleared to before [`Game::render`].
     fn clear_color(&self) -> Color {
         Color::BLACK
+    }
+
+    /// Called once per frame before [`Game::render`], outside the render
+    /// pass: queue sprites and upload them here (e.g.
+    /// [`SpriteBatch::prepare`]). `ctx.size` is the current window size.
+    fn prepare(&mut self, ctx: &Context<'_>) {
+        let _ = ctx;
     }
 
     /// Records draw commands for one frame.
