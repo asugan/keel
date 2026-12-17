@@ -1,0 +1,16 @@
+[package]
+name = "keel-render"
+description = "GPU rendering for the Keel engine, built on wgpu. Renders to windows or offscreen images."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+png = "0.18"
+wgpu = { version = "31.0.1", default-features = false, features = ["std", "vulkan", "metal", "dx12", "gles", "wgsl", "webgpu"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+pollster = "1.0.3"
+
+[lints]
+workspace = true

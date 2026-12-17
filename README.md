@@ -23,12 +23,31 @@ Keel has no editor and no GUI tooling. Everything is code, plain-text data and c
 | Path | Purpose |
 |---|---|
 | `crates/keel-core` | Platform-independent core: clock, simulation loop. No window, GPU or audio. |
+| `crates/keel-render` | wgpu rendering. Offscreen targets read back as images and saved as PNG. |
 
-Planned crates: `keel-render`, `keel-audio`, `keel-cli`, `keel-mcp`.
+Planned crates: `keel-audio`, `keel-cli`, `keel-mcp`.
+
+## Headless rendering
+
+```sh
+cargo run -p keel-render --example offscreen -- target/keel/triangle.png 256
+```
+
+Renders a test triangle without a window, saves the PNG and prints one JSON line with the adapter and timings.
+
+Adapter selection follows the wgpu environment variables `WGPU_BACKEND`, `WGPU_ADAPTER_NAME` and `WGPU_POWER_PREF`. On machines without a GPU, use the software Vulkan driver (Mesa lavapipe):
+
+```sh
+WGPU_ADAPTER_NAME=llvmpipe cargo test
+```
+
+## Stack
+
+- **Rendering:** `wgpu` (WebGPU API over Vulkan, Metal, DX12, GLES; WebGPU or WebGL2 in browsers). Shaders in WGSL.
+- **Windowing and input:** `winit` 0.30 (0.31 is still in beta).
 
 ## Open decisions
 
-- Render layer: `miniquad` (small, simple, small WASM) or `wgpu` + `winit` (modern, compute shaders, heavier).
 - Game logic in Rust only, or embedded Lua (`mlua`) for hot reload.
 
 ## Development
