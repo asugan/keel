@@ -7,6 +7,7 @@
 //! keel new my-game                             # a project that passes keel verify
 //! keel verify                                 # the checks in keel.verify
 //! keel bench run bench/tasks/mover-dt          # an agent on a task, traced
+//! keel bench check bench/tasks/mover-dt        # does acceptance tell right from wrong?
 //! ```
 //!
 //! Every command prints one JSON line on stdout; progress and browser logs go
@@ -46,7 +47,7 @@ const USAGE: &str = "\
 Usage: keel new PATH [options]
        keel web <build|serve|run> [options]
        keel verify [NAME...] [options]
-       keel bench <run|trace> [options]
+       keel bench <run|check|trace> [options]
 
 keel new PATH     Create a game project in PATH (new or empty) with
                   AGENTS.md, one scene, one scenario and keel.verify
@@ -70,20 +71,31 @@ keel verify       Run the project's required checks, listed in keel.verify
   target/keel/verify/NAME.log; a failure reports its log lines that matter.
 
 keel bench run TASK   Give an agent (pi) a task in a fresh copy of the
-                      project, check its result, write trace.json
+                      project (or a game from keel new), check its result,
+                      write trace.json
   --model PATTERN       the agent's model (pi --model)
   --thinking LEVEL      the agent's thinking level
   --env KEY=VALUE       environment for the agent and the checks (repeatable)
   --timeout SECS        limit for the agent (default 1800)
   --work DIR            the copy (default: $TMPDIR/keel-bench/TASK; its
-                        target/ is kept between runs)
+                        target/ is kept between runs; DIR-keel and DIR-bin
+                        beside it hold the engine and this keel)
   --out DIR             run directory (default target/keel/bench/TASK/TIME)
   --agent PROGRAM       the pi executable (default pi)
   -v, --verbose         say what runs (keel: lines)
   A task directory holds prompt.md, accept.verify (hidden acceptance checks,
-  run from the copy's root afterwards), optionally setup.patch (applied
-  before the agent starts) and accept/ (files the checks need). The agent
-  runs without a display, extensions, skills or MCP; see bench/README.md.
+  run from the copy's root afterwards), optionally project (\"keel new NAME\"
+  to start from a generated game), setup.patch (applied before the agent
+  starts) and accept/ (files the checks need). The agent runs without a
+  display, extensions, skills or MCP, with this keel first on PATH; see
+  bench/README.md.
+
+keel bench check TASK  Run the acceptance checks without an agent on the
+                      starting state, reference.patch and each wrong-*.patch;
+                      fail unless only the reference passes
+  --env, --work, -v     as for bench run
+  --out DIR             logs, one directory per case (default
+                        target/keel/bench/TASK/check/CASE)
 
 keel bench trace SESSION.jsonl   What a pi session cost: tokens, time, tools
   --out PATH            write the whole trace (every call) here
@@ -149,11 +161,14 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         ["verify", rest @ ..] => args::VerifyArgs::parse(rest).and_then(|a| verify::command(&a)),
-        ["bench", "run" | "trace", "-h" | "--help", ..] => {
+        ["bench", "run" | "check" | "trace", "-h" | "--help", ..] => {
             println!("{USAGE}");
             return ExitCode::SUCCESS;
         }
         ["bench", "run", rest @ ..] => args::BenchRunArgs::parse(rest).and_then(|a| bench::run(&a)),
+        ["bench", "check", rest @ ..] => {
+            args::BenchCheckArgs::parse(rest).and_then(|a| bench::check(&a))
+        }
         ["bench", "trace", rest @ ..] => {
             args::BenchTraceArgs::parse(rest).and_then(|a| bench::trace(&a))
         }
@@ -170,8 +185,10 @@ fn main() -> ExitCode {
                     keel_core::diag::suggest(command, ["build", "serve", "run"])
                         .map_or_else(String::new, |s| format!("; did you mean \"web {s}\"?"))
                 }
-                ["bench", command, ..] => keel_core::diag::suggest(command, ["run", "trace"])
-                    .map_or_else(String::new, |s| format!("; did you mean \"bench {s}\"?")),
+                ["bench", command, ..] => {
+                    keel_core::diag::suggest(command, ["run", "check", "trace"])
+                        .map_or_else(String::new, |s| format!("; did you mean \"bench {s}\"?"))
+                }
                 [command, ..] => {
                     keel_core::diag::suggest(command, ["new", "web", "verify", "bench"])
                         .map_or_else(String::new, |s| format!("; did you mean \"{s}\"?"))
@@ -182,7 +199,7 @@ fn main() -> ExitCode {
                 Code::UNKNOWN_OPTION,
                 format!(
                     "unknown command: keel {}{hint} (expected keel new, keel web build|serve|run, \
-                     keel verify or keel bench run|trace)",
+                     keel verify or keel bench run|check|trace)",
                     args.join(" ")
                 ),
             ))

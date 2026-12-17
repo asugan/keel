@@ -68,25 +68,7 @@ pub fn command(args: &NewArgs) -> Result<Output, Diagnostic> {
     };
     check_name(&name)?;
     check_empty(&args.path)?;
-
-    let keel_text = keel.display().to_string();
-    let keel_app = toml_string(&keel.join("crates/keel-app").display().to_string());
-    let mut files = Vec::new();
-    for (path, contents) in TEMPLATE {
-        let contents = contents
-            .replace("{{name}}", &name)
-            .replace("{{keel_app}}", &keel_app)
-            .replace("{{keel}}", &keel_text);
-        write(&args.path, path, contents.as_bytes())?;
-        files.push(*path);
-    }
-    for path in FROM_KEEL {
-        if let Ok(contents) = std::fs::read(keel.join(path)) {
-            write(&args.path, path, &contents)?;
-            files.push(*path);
-        }
-    }
-    files.sort_unstable();
+    let files = generate(&args.path, &name, &keel)?;
     let git = if args.no_git {
         "skipped"
     } else {
@@ -109,6 +91,32 @@ pub fn command(args: &NewArgs) -> Result<Output, Diagnostic> {
         .into();
     }
     Ok(Output { json, error: None })
+}
+
+/// Writes the project's files into `dir` (which may already hold other
+/// files) for package `name`, depending on the Keel checkout at `keel`.
+/// Returns the files written, sorted.
+pub fn generate(dir: &Path, name: &str, keel: &Path) -> Result<Vec<&'static str>, Diagnostic> {
+    check_name(name)?;
+    let keel_text = keel.display().to_string();
+    let keel_app = toml_string(&keel.join("crates/keel-app").display().to_string());
+    let mut files = Vec::new();
+    for (path, contents) in TEMPLATE {
+        let contents = contents
+            .replace("{{name}}", name)
+            .replace("{{keel_app}}", &keel_app)
+            .replace("{{keel}}", &keel_text);
+        write(dir, path, contents.as_bytes())?;
+        files.push(*path);
+    }
+    for path in FROM_KEEL {
+        if let Ok(contents) = std::fs::read(keel.join(path)) {
+            write(dir, path, &contents)?;
+            files.push(*path);
+        }
+    }
+    files.sort_unstable();
+    Ok(files)
 }
 
 /// The Keel checkout to depend on: `--keel`, or the one this binary was

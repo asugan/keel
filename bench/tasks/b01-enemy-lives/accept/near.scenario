@@ -1,0 +1,9 @@
+keel-scenario 1
+# Stand two units beside the enemy's column while it passes three times:
+# no contact, no lost life.
+seed 1
+ticks 400
+0 +right
+33 -right
+expect 33..=end player.x = 146
+expect 0..=end lives = 3

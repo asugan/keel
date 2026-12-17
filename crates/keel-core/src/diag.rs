@@ -81,6 +81,9 @@ impl Code {
     pub const CHECK_FAILED: Code = Code(404);
     /// An agent's result failed a `keel bench` task's acceptance checks.
     pub const REJECTED: Code = Code(405);
+    /// A `keel bench` task's acceptance accepted a wrong solution or its
+    /// starting state, or rejected its reference solution.
+    pub const WEAK_ACCEPTANCE: Code = Code(406);
 
     /// No display, or the event loop could not start.
     pub const NO_DISPLAY: Code = Code(501);
@@ -131,6 +134,7 @@ impl Code {
         Self::PANICKED,
         Self::CHECK_FAILED,
         Self::REJECTED,
+        Self::WEAK_ACCEPTANCE,
         Self::NO_DISPLAY,
         Self::WINDOW_FAILED,
         Self::NO_ADAPTER,

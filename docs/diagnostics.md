@@ -82,7 +82,7 @@ Codes never change meaning. Messages may be reworded; match on the code, not the
 | E306 | `CHECK_AFTER_END` | A replay checkpoint after the replay's end. |
 | E307 | `UNKNOWN_FIELD` | A `--fields` name that matches no registered field or group. |
 | E308 | `BAD_VERIFY` | `keel verify` found no `keel.verify` in the current directory or its parents, or the file does not parse. The line is named. |
-| E309 | `BAD_TASK` | A `keel bench` task directory without `prompt.md` or `accept.verify`, with an `accept.verify` that does not parse, or whose `setup.patch` does not apply. |
+| E309 | `BAD_TASK` | A `keel bench` task directory without `prompt.md` or `accept.verify`, with an `accept.verify` or `project` file that does not parse, or whose `setup.patch` (or, for `keel bench check`, `reference.patch` or a `wrong-*.patch`) does not apply. `keel bench check` also needs a `reference.patch`. |
 | E310 | `BAD_SESSION` | An agent session log that `keel bench` cannot read as a trace: not JSON lines, no session header, or no session file at all. |
 
 ### E4xx — a check failed (exit 1)
@@ -94,6 +94,7 @@ Codes never change meaning. Messages may be reworded; match on the code, not the
 | E403 | `PANICKED` | The simulation panicked. The message names the tick and the source location. A headless run with `--record` writes a replay that ends with that tick and reproduces the panic. |
 | E404 | `CHECK_FAILED` | A `keel verify` check exited unsuccessfully without a Keel report of its own (a failed `cargo test`, say). The report's `excerpt` holds the log lines that explain it; the whole output is in `log`. A check that prints a Keel report fails with that report's code instead. |
 | E405 | `REJECTED` | `keel bench run`: the agent finished, but its result failed the task's acceptance checks. The trace is still written; `failed` names the checks. |
+| E406 | `WEAK_ACCEPTANCE` | `keel bench check`: a task's acceptance passed its starting state or a `wrong-*.patch`, or failed its `reference.patch`. `cases` in the report says which; each case's `accept.log` names the checks. |
 
 ### E5xx — environment (exit 4)
 

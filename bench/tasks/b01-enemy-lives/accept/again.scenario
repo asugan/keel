@@ -1,0 +1,22 @@
+keel-scenario 1
+# Stand in the enemy's column at x 160 three times: each pass costs a
+# life. At 0 lives the player no longer moves.
+seed 1
+ticks 460
+0 +right
+40 -right
+100 +right
+140 -right
+230 +right
+270 -right
+400 +right
+expect 40 player.x = 160
+# Down at about tick 49, up at about 217, down at about 385.
+expect 0..=44 lives = 3
+expect 55..=210 lives = 2
+expect 60 player.x = 80
+expect 140 player.x = 160 within 2
+expect 225..=378 lives = 1
+expect 392..=end lives = 0
+expect 400..=end player.x = 80
+expect 0..=end player.y = 90

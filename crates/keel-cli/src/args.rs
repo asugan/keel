@@ -180,6 +180,54 @@ impl BenchRunArgs {
     }
 }
 
+/// `keel bench check TASK`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BenchCheckArgs {
+    pub task: PathBuf,
+    /// Extra environment for the acceptance checks.
+    pub env: Vec<(String, String)>,
+    pub work: Option<PathBuf>,
+    pub out: Option<PathBuf>,
+    pub verbose: bool,
+}
+
+impl BenchCheckArgs {
+    pub fn parse(args: &[&str]) -> Result<Self, Diagnostic> {
+        // The same options as `bench run`, without the agent's.
+        let (mut run, mut task) = (Vec::new(), false);
+        let mut rest = args.iter().copied();
+        while let Some(arg) = rest.next() {
+            match arg {
+                "--env" | "--work" | "--out" => {
+                    run.push(arg);
+                    run.extend(rest.next());
+                }
+                "-v" | "--verbose" => run.push(arg),
+                _ if arg.starts_with('-') => {
+                    return Err(unknown(arg, ["--env", "--work", "--out", "--verbose"]));
+                }
+                _ => {
+                    task = true;
+                    run.push(arg);
+                }
+            }
+        }
+        if !task {
+            return Err(bad(
+                "keel bench check needs a task directory, e.g. bench/tasks/b01-enemy-lives",
+            ));
+        }
+        let run = BenchRunArgs::parse(&run)?;
+        Ok(Self {
+            task: run.task,
+            env: run.env,
+            work: run.work,
+            out: run.out,
+            verbose: run.verbose,
+        })
+    }
+}
+
 /// `keel bench trace SESSION`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BenchTraceArgs {

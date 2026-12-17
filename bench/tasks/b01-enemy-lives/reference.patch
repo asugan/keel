@@ -1,0 +1,162 @@
+diff --git a/keel.verify b/keel.verify
+index 5b2a273..77b3383 100644
+--- a/keel.verify
++++ b/keel.verify
+@@ -6,3 +6,4 @@ fmt: cargo fmt --check
+ clippy: cargo clippy --all-targets -- -D warnings
+ test: cargo test
+ coin: cargo run -q -- --scenario scenarios/coin.scenario
++enemy: cargo run -q -- --scenario scenarios/enemy.scenario
+diff --git a/scenarios/enemy.scenario b/scenarios/enemy.scenario
+new file mode 100644
+index 0000000..a9b7d83
+--- /dev/null
++++ b/scenarios/enemy.scenario
+@@ -0,0 +1,10 @@
++keel-scenario 1
++# Stand in the enemy's column: it comes down and takes a life.
++seed 1
++ticks 120
++0 +right
++40 -right
++expect 0..=48 lives = 3
++expect 49 lives = 2
++expect 49 player.x = 80
++expect 49..=end lives = 2
+diff --git a/src/sim.rs b/src/sim.rs
+index 2c355e9..2c44842 100644
+--- a/src/sim.rs
++++ b/src/sim.rs
+@@ -8,6 +8,9 @@ use keel_app::{Inspector, Setup, Simulation, Tick};
+ pub const FIELD: [f32; 2] = [320.0, 180.0];
+ pub const PLAYER_SIZE: f32 = 12.0;
+ pub const COIN_SIZE: f32 = 8.0;
++pub const ENEMY_SIZE: f32 = 12.0;
++const ENEMY_SPEED: f32 = 60.0;
++const START: [f32; 2] = [FIELD[0] / 4.0, FIELD[1] / 2.0];
+ 
+ pub struct World {
+     pub player: [f32; 2],
+@@ -15,6 +18,11 @@ pub struct World {
+     pub previous: [f32; 2],
+     pub coin: [f32; 2],
+     pub score: u32,
++    pub enemy: [f32; 2],
++    pub enemy_previous: [f32; 2],
++    /// +1 moving down, -1 moving up.
++    enemy_dir: f32,
++    pub lives: u32,
+     /// Units per second.
+     speed: f32,
+ }
+@@ -25,17 +33,34 @@ impl Simulation for World {
+     const SETTINGS: &'static [&'static str] = &["SPEED"];
+ 
+     fn new(setup: &mut Setup<'_>) -> Self {
+-        let start = [FIELD[0] / 4.0, FIELD[1] / 2.0];
+         Self {
+-            player: start,
+-            previous: start,
++            player: START,
++            previous: START,
+             coin: [FIELD[0] * 0.75, FIELD[1] / 2.0],
+             score: 0,
++            enemy: [160.0, 30.0],
++            enemy_previous: [160.0, 30.0],
++            enemy_dir: 1.0,
++            lives: 3,
+             speed: setup.setting("SPEED", 120.0),
+         }
+     }
+ 
+     fn step(&mut self, tick: &mut Tick<'_>) {
++        self.enemy_previous = self.enemy;
++        let half_enemy = ENEMY_SIZE / 2.0;
++        self.enemy[1] += self.enemy_dir * ENEMY_SPEED * tick.dt32();
++        if self.enemy[1] >= FIELD[1] - half_enemy {
++            self.enemy[1] = FIELD[1] - half_enemy;
++            self.enemy_dir = -1.0;
++        } else if self.enemy[1] <= half_enemy {
++            self.enemy[1] = half_enemy;
++            self.enemy_dir = 1.0;
++        }
++        if self.lives == 0 {
++            self.previous = self.player;
++            return;
++        }
+         let input = tick.input;
+         let mut dir = [input.axis("left", "right"), input.axis("up", "down")];
+         let len = dir[0].hypot(dir[1]);
+@@ -49,6 +74,14 @@ impl Simulation for World {
+             self.player[axis] = p.clamp(half, FIELD[axis] - half);
+         }
+ 
++        let reach = (PLAYER_SIZE + ENEMY_SIZE) / 2.0;
++        if (0..2).all(|axis| (self.player[axis] - self.enemy[axis]).abs() < reach) {
++            self.lives -= 1;
++            self.player = START;
++            self.previous = START;
++            return;
++        }
++
+         let reach = (PLAYER_SIZE + COIN_SIZE) / 2.0;
+         if (0..2).all(|axis| (self.player[axis] - self.coin[axis]).abs() < reach) {
+             self.score += 1;
+@@ -71,6 +104,12 @@ impl Simulation for World {
+             s.field("y", self.coin[1]);
+         });
+         s.field("score", self.score);
++        s.group("enemy", |s| {
++            s.field("x", self.enemy[0]);
++            s.field("y", self.enemy[1]);
++        });
++        s.field("enemy_dir", self.enemy_dir);
++        s.field("lives", self.lives);
+         s.field("speed", self.speed);
+     }
+ }
+diff --git a/src/view.rs b/src/view.rs
+index 68ce702..5464bfe 100644
+--- a/src/view.rs
++++ b/src/view.rs
+@@ -3,7 +3,7 @@
+ 
+ use keel_app::{Camera2d, Color, Context, Frame, Game, KeyCode, SpriteBatch, wgpu};
+ 
+-use crate::sim::{COIN_SIZE, FIELD, PLAYER_SIZE, World};
++use crate::sim::{COIN_SIZE, ENEMY_SIZE, FIELD, PLAYER_SIZE, World};
+ 
+ pub struct View {
+     batch: SpriteBatch,
+@@ -37,8 +37,9 @@ impl Game for View {
+         let world = frame.sim;
+         // Between the last two ticks, for smooth motion at any frame rate.
+         let t = frame.alpha as f32;
+-        let player = [0, 1]
+-            .map(|axis| world.previous[axis] + (world.player[axis] - world.previous[axis]) * t);
++        let lerp = |from: [f32; 2], to: [f32; 2]| [0, 1].map(|i| from[i] + (to[i] - from[i]) * t);
++        let player = lerp(world.previous, world.player);
++        let enemy = lerp(world.enemy_previous, world.enemy);
+ 
+         let batch = &mut self.batch;
+         batch.clear();
+@@ -49,6 +50,19 @@ impl Game for View {
+             [COIN_SIZE; 2],
+             Color::from_srgb8(242, 201, 76, 255),
+         );
++        batch.rect(
++            centered(enemy, ENEMY_SIZE),
++            [ENEMY_SIZE; 2],
++            Color::from_srgb8(230, 72, 72, 255),
++        );
++        // One small square per remaining life, top left.
++        for life in 0..world.lives {
++            batch.rect(
++                [4.0 + life as f32 * 8.0, 4.0],
++                [6.0, 6.0],
++                Color::from_srgb8(230, 72, 72, 255),
++            );
++        }
+         batch.rect(
+             centered(player, PLAYER_SIZE),
+             [PLAYER_SIZE; 2],

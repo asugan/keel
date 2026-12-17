@@ -310,6 +310,53 @@ pub fn summary(trace: &Value) -> Value {
     })
 }
 
+/// Tool calls whose input mentions one of `markers`, such as the engine's
+/// directory or Cargo's registry, other than to reach its public docs
+/// (`MARKER/docs/`, `MARKER/README`): candidate engine source lookups, to
+/// review by hand. `index` counts every tool call in the session, in order,
+/// like `calls` in [`pi_session`].
+pub fn lookups(text: &str, markers: &[String]) -> Value {
+    let mut found = Vec::new();
+    let mut index = 0;
+    for line in text.lines() {
+        let Ok(entry) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        let message = &entry["message"];
+        if entry["type"] != "message" || message["role"] != "assistant" {
+            continue;
+        }
+        for block in message["content"].as_array().into_iter().flatten() {
+            if block["type"] != "toolCall" {
+                continue;
+            }
+            let args = &block["arguments"];
+            let input = args["command"]
+                .as_str()
+                .or_else(|| args["path"].as_str())
+                .map_or_else(|| args.to_string(), String::from);
+            if markers.iter().any(|m| looks_up(&input, m)) {
+                found.push(json!({
+                    "index": index,
+                    "tool": block["name"],
+                    "input": input.chars().take(INPUT_WIDTH).collect::<String>(),
+                }));
+            }
+            index += 1;
+        }
+    }
+    json!({ "count": found.len(), "markers": markers, "calls": found })
+}
+
+/// Whether `input` mentions `marker` other than as the start of a path to
+/// public docs.
+fn looks_up(input: &str, marker: &str) -> bool {
+    input.match_indices(marker).any(|(at, _)| {
+        let rest = &input[at + marker.len()..];
+        !(rest.starts_with("/docs/") || rest.starts_with("/README"))
+    })
+}
+
 fn describe_call(tool: &str, args: &Value) -> Call {
     let path = args["path"].as_str().map(String::from);
     let (input, check) = match tool {
@@ -406,6 +453,33 @@ fn text_chars(content: &Value) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lookups_skip_public_docs() {
+        let call = |id: &str, args: &str| {
+            format!(
+                r#"{{"type":"message","message":{{"role":"assistant","content":[{{"type":"toolCall","id":"{id}","name":"bash","arguments":{args}}}]}}}}"#
+            )
+        };
+        let text = [
+            call("1", r#"{"command":"cat /t/e/docs/diagnostics.md /t/e/README.md"}"#),
+            call("2", r#"{"command":"cd /t/e && grep -rn fn crates"}"#),
+            call("3", r#"{"command":"cargo build"}"#),
+            call("4", r#"{"command":"ls ~/.cargo/registry/src"}"#),
+            r#"{"type":"message","message":{"role":"assistant","content":[{"type":"toolCall","id":"5","name":"read","arguments":{"path":"/t/e/crates/keel-app/src/lib.rs"}}]}}"#.into(),
+        ]
+        .join("\n");
+        let found = lookups(&text, &["/t/e".into(), ".cargo/registry/".into()]);
+        assert_eq!(found["count"], 3);
+        let at: Vec<_> = found["calls"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["index"].as_u64().unwrap())
+            .collect();
+        assert_eq!(at, [1, 3, 4]);
+        assert_eq!(found["calls"][2]["tool"], "read");
+    }
 
     const SESSION: &str = r#"{"type":"session","version":3,"id":"s1","timestamp":"2026-12-17T10:00:00.000Z","cwd":"/w"}
 {"type":"model_change","id":"a","parentId":null,"timestamp":"t","provider":"p","modelId":"m"}

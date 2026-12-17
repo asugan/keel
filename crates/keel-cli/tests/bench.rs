@@ -37,7 +37,8 @@ fn project(name: &str, agent_fixes: bool) -> (PathBuf, PathBuf) {
          gone: sh -c 'test ! -f broken'\n\
          hidden: sh -c 'test ! -e bench && cmp README accept/expected'\n\
          headless: sh -c 'test -z \"$DISPLAY$WAYLAND_DISPLAY\" && test \"$BENCH_X\" = 1'\n\
-         untouched: git diff --exit-code --stat refs/bench/start -- keel.verify\n",
+         untouched: git diff --exit-code --stat refs/bench/start -- keel.verify\n\
+         path: sh -c 'test \"$(command -v keel)\" = \"$PWD-bin/keel\"'\n",
     )
     .unwrap();
 
@@ -148,7 +149,10 @@ fn an_accepted_run_writes_its_trace() {
     assert_eq!(trace["agent_exit"], 0);
     assert_eq!(trace["env"][0], "BENCH_X=1");
     assert_eq!(trace["prompt"], "Fix the project.");
-    assert_eq!(trace["accept"]["passed"].as_array().unwrap().len(), 4);
+    assert_eq!(trace["accept"]["passed"].as_array().unwrap().len(), 5);
+    assert_eq!(trace["project"]["kind"], "copy");
+    assert_eq!(trace["engine_lookups"], Value::Null);
+    assert_eq!(trace["start_tree"].as_str().unwrap().len(), 40);
     assert!(dir.join("repo/out/changes.diff").is_file());
 }
 
@@ -176,4 +180,72 @@ fn incomplete_tasks_are_rejected_before_anything_runs() {
     assert_eq!(status, 3, "{json}");
     assert_eq!(json["error_code"], "E309");
     assert!(!dir.join("work").exists());
+}
+
+fn check(dir: &Path) -> (i32, Value, String) {
+    let out = Command::new(env!("CARGO_BIN_EXE_keel"))
+        .args([
+            "bench",
+            "check",
+            "bench/tasks/fix",
+            "--env",
+            "BENCH_X=1",
+            "--work",
+        ])
+        .arg(dir.join("work"))
+        .args(["--out", "out"])
+        .current_dir(dir.join("repo"))
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    (
+        out.status.code().unwrap_or(-1),
+        serde_json::from_str(&stdout).unwrap(),
+        String::from_utf8(out.stderr).unwrap(),
+    )
+}
+
+const REMOVE_BROKEN: &str = "diff --git a/broken b/broken\ndeleted file mode 100644\n--- a/broken\n+++ /dev/null\n@@ -1 +0,0 @@\n-oops\n";
+const EDIT_README: &str = "diff --git a/README b/README\n--- a/README\n+++ b/README\n@@ -1 +1 @@\n-a project\n+a fixed project\n";
+
+#[test]
+fn check_runs_acceptance_on_the_start_the_reference_and_wrong_fixes() {
+    let (dir, _) = project("check", true);
+    let task = dir.join("repo/bench/tasks/fix");
+
+    // Without a reference there is nothing to check against.
+    let (status, json, _) = check(&dir);
+    assert_eq!(status, 3, "{json}");
+    assert_eq!(json["error_code"], "E309");
+
+    std::fs::write(task.join("reference.patch"), REMOVE_BROKEN).unwrap();
+    // Fixes the README instead of the project: caught by `gone` and `hidden`.
+    std::fs::write(task.join("wrong-readme.patch"), EDIT_README).unwrap();
+    let (status, json, stderr) = check(&dir);
+    assert_eq!(status, 0, "{json} {stderr}");
+    assert_eq!(stderr, "");
+    let cases = json["cases"].as_array().unwrap();
+    let names: Vec<_> = cases.iter().map(|c| c["case"].as_str().unwrap()).collect();
+    assert_eq!(names, ["start", "reference", "wrong-readme"]);
+    assert_eq!(cases[0]["failed"], serde_json::json!(["gone"]));
+    assert_eq!(cases[1]["accepted"], true);
+    assert_eq!(cases[2]["failed"], serde_json::json!(["gone", "hidden"]));
+    assert!(dir.join("repo/out/wrong-readme/accept.log").is_file());
+
+    // A "wrong" fix that acceptance lets through.
+    std::fs::write(task.join("wrong-too.patch"), REMOVE_BROKEN).unwrap();
+    let (status, json, stderr) = check(&dir);
+    assert_eq!(status, 1, "{json}");
+    assert_eq!(json["error_code"], "E406");
+    assert!(stderr.contains("wrong-too was accepted"), "{stderr}");
+
+    // A patch that does not apply is the task's fault.
+    std::fs::write(
+        task.join("wrong-too.patch"),
+        EDIT_README.replace("a project", "nothing"),
+    )
+    .unwrap();
+    let (status, json, _) = check(&dir);
+    assert_eq!(status, 3, "{json}");
+    assert_eq!(json["error_code"], "E309");
 }

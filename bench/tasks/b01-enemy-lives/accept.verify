@@ -1,0 +1,19 @@
+keel-verify 1
+# Acceptance for bench task b01-enemy-lives. `keel bench run` runs it from
+# the agent's copy of a fresh `keel new` game after the agent stops; the
+# agent never sees this directory.
+# The project's own checks, including any the agent added, pass.
+checks: keel verify
+# The original checks still hold, even if keel.verify was edited.
+fmt: cargo fmt --check
+clippy: cargo clippy --all-targets -- -D warnings
+test: cargo test
+# The coin scenario as it was at the start: adding to it is fine, weakening it is not.
+coin: sh -c 'git show refs/bench/start:scenarios/coin.scenario > accept/coin.scenario && exec cargo run -q -- --scenario accept/coin.scenario'
+# Hidden scenarios: the enemy moves without input; one life per contact
+# with a reset to the start; a life again after re-entry and a stop at 0;
+# no loss two units beside it.
+patrol: cargo run -q -- --scenario accept/patrol.scenario
+hit: cargo run -q -- --scenario accept/hit.scenario
+again: cargo run -q -- --scenario accept/again.scenario
+near: cargo run -q -- --scenario accept/near.scenario
