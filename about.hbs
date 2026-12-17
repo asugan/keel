@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Keel dependency licenses</title>
+<style>body{max-width:80ch;margin:2rem auto;padding:0 1rem;font:1rem/1.5 sans-serif}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style>
+<h1>Keel dependency licenses</h1>
+<p>Generated from the Cargo dependency graph. This inventory can include tools and platform-specific packages not shipped with a particular game.</p>
+{{#each licenses}}
+<section>
+<h2>{{name}} ({{id}})</h2>
+<ul>
+{{#each used_by}}
+<li>{{crate.name}} {{crate.version}}</li>
+{{/each}}
+</ul>
+{{#if source_path}}
+<pre>{{text}}</pre>
+{{else}}
+<p><strong>Review required:</strong> no package license file matched. Obtain the exact text and copyright notices from upstream before distribution. For Keel crates, use the accompanying LICENSE-MIT.</p>
+{{/if}}
+</section>
+{{/each}}
+</html>

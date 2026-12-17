@@ -1,0 +1,2 @@
+# Prefer the bundled BSD text for brotli-decompressor. Keep aligned with deny.toml.
+accepted = ["BSD-3-Clause", "MIT", "Apache-2.0", "BSD-2-Clause", "ISC", "Zlib", "Unicode-3.0"]

@@ -206,7 +206,7 @@ We haven't established comparative savings yet. The [benchmark plan](docs/agent-
 
 ## Contributing
 
-Start with the [roadmap](docs/roadmap.md) for priorities and [AGENTS.md](AGENTS.md) for engineering and validation rules. Bug reports are most useful with a minimal command, expected result, actual JSON report and, for rendering problems, a capture.
+Start with the [roadmap](docs/roadmap.md) for priorities and the [contribution guide](CONTRIBUTING.md) for submission and licensing requirements. Bug reports are most useful with a minimal command, expected result, actual JSON report and, for rendering problems, a capture.
 
 | Crate | Where to work |
 | --- | --- |
@@ -225,4 +225,6 @@ Include a check that fails without your fix. For visual changes, render offscree
 
 ## License
 
-Keel is dual-licensed under [MIT](https://opensource.org/license/mit) or [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0), at your option, as declared in [Cargo.toml](Cargo.toml).
+Use Keel under the [MIT License](LICENSE-MIT) **or** the [Apache License 2.0](LICENSE-APACHE), at your option (`MIT OR Apache-2.0`). You can sell a closed-source game without paying Keel royalties or displaying a splash screen. Keep the required license notices when you distribute it.
+
+See [Licensing a game](docs/licensing.md) for a release checklist and [Third-party notices](THIRD_PARTY_NOTICES.md) for dependency review.

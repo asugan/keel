@@ -1,0 +1,46 @@
+name: Licenses
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  licenses:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install checksum-pinned license tools
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          install_tool() {
+            local name="$1" version="$2" digest="$3"
+            local dir="$name-$version-x86_64-unknown-linux-musl"
+            curl -fsSL --retry 3 "https://github.com/EmbarkStudios/$name/releases/download/$version/$dir.tar.gz" -o "$dir.tar.gz"
+            echo "$digest  $dir.tar.gz" | sha256sum --check
+            tar -xzf "$dir.tar.gz" "$dir/$name"
+            echo "$PWD/$dir" >> "$GITHUB_PATH"
+          }
+          install_tool cargo-deny 0.22.3 f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
+          install_tool cargo-about 0.9.3 3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4
+      - run: cargo fetch --locked
+      - run: cargo deny --workspace --all-features --frozen check licenses
+      - name: Generate dependency notices
+        run: cargo about generate --workspace --all-features --frozen --fail about.hbs -o third-party-licenses.html
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: license-review
+          path: |
+            LICENSE-MIT
+            LICENSE-APACHE
+            third-party-licenses.html
+            THIRD_PARTY_NOTICES.md
+          if-no-files-found: error

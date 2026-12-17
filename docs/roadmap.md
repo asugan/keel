@@ -85,6 +85,10 @@ Prioritize the most expensive tasks observed in Phase 4. Command names below are
 - [ ] Validate tilemaps, larger worlds, culling, asset compression and streaming against realistic workloads.
 - [ ] Verify portal delivery, including CrazyGames integration where applicable.
 - [ ] Extend automated build and smoke-test coverage to Windows, macOS, Android and iOS alongside Linux and web.
+- [x] Add a workspace license allowlist and generate a dependency review report in CI.
+- [ ] Generate release notices for each game's actual target and enabled features. Check bundled native libraries, generated JS and WASM; flag unresolved notices before packaging.
+- [ ] Track asset provenance, attribution and redistribution terms independently of Cargo dependencies.
+- [ ] Review naming and logo guidelines for forks and third-party distributions.
 - [ ] Package versioned releases, examples, documentation and reproducible CI checks.
 
 **Exit:** every advertised platform has a repeatable build and a verified gameplay smoke test. Demonstrate a representative strategy workload before considering migration of an existing large game such as Eternal Conquest.
