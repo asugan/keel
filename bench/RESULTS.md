@@ -6,6 +6,7 @@ Recorded runs of the [tasks](STRATEGY.md#task-set), one row per task version and
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | B01 v1 (`b01-enemy-lives`) | `0b0cc7b`, game tree `6f0861c` | 3 / 3 (see note 1) | 127,194 | 103,595 | 9 | 0 | 1 | 149 |
 | B01 v1 (`b01-enemy-lives`) | `d5fa545`, game tree `0ffb277` | 3 / 3 | 49,297 | 35,996 | 4 | 1 (see note 2 below) | 0 | 58 |
+| B02 v1 (`b02-hero-sheet`) | `743684d`, game tree `bbedaa6` | 3 / 3 | 209,823 | 186,421 | 14 | 0 (see B02 note 2) | 0 | 60 |
 
 ## B01 v1, before 3.2
 
@@ -51,4 +52,24 @@ Notes:
 4. One more attempt failed before the agent started: copying the tested `keel` into the run's `bin` directory and executing it at once gave `Text file busy` (ETXTBSY, `E507`), an occasional Linux race when another process forks while the copy is open for writing. No session existed, so it is not an agent attempt; the run was repeated. `keel bench` should retry that spawn.
 
 Compared with the baseline (medians, three runs each): acceptance 3/3 both; total tokens 127,194 → 49,297 (−61%); cache reads 103,595 → 35,996; tool calls 9 → 4; engine lookups 1 → 0. Retries rose from 0 to 1, both in the agents' own scenario arithmetic, not in the API. Three runs per side are a development signal, not proof.
+
+## B02 v1, after 3.3
+
+[B02](tasks/b02-hero-sheet) asks for the player's square to become an animated hero from a supplied Aseprite export: `run` while moving, restarting at its first frame, `idle` otherwise, frame durations from the sheet, mirrored after moving left. It is the first task whose acceptance checks pixels: seven `--scenario … --screenshot` captures compared with the reference's around the hero (`keel image compare`, ±1). There is no run before 3.3 to compare with; this is the first measurement of the sprite sheet API (`19cae89`), headless screenshots (`e76ff3b`) and `keel image compare` (`743684d`).
+
+- **Setup.** As for B01: model `cliproxy-claude/claude-opus-5-5`, thinking `medium`, pi with four tools and no extensions, skills or MCP, 1800 s limit, Vulkan limited to lavapipe, no display, the same machine, warm-up outside the timed run. Three runs one after another on 2026-12-17.
+- **Revision.** Engine `743684d`; the task directory was not yet committed (`dirty` in the traces), but `bench/` is never copied to the agent. All games started from tree `bbedaa6`. `keel bench check` passed on lavapipe: the start state, always idle, uniform 100 ms frames, a run timed from the start of the game, no mirroring, facing reset on stopping and a frame counter in the view are rejected; the reference is accepted. A correct variant with the run starting one tick later, idle restarting on stopping and no interpolation was also accepted.
+
+| Run | Trace | Accepted | Total tokens | Cache reads | Output | Requests | Tool calls | Retries | Engine lookups | Wall s | Images viewed |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| a | [trace](results/2026-12-17-b02-hero-sheet-claude-opus-5-5-a.json) | yes | 300,147 | 267,203 | 7,053 | 15 | 20 | 1 (note 2) | 1 | 87 | 4 (+3 failed reads) |
+| b | [trace](results/2026-12-17-b02-hero-sheet-claude-opus-5-5-b.json) | yes | 209,823 | 186,421 | 5,907 | 12 | 14 | 0 | 0 | 60 | 1 (+1 failed read) |
+| c | [trace](results/2026-12-17-b02-hero-sheet-claude-opus-5-5-c.json) | yes | 113,048 | 93,825 | 4,371 | 8 | 7 | 0 | 0 | 48 | 1 |
+
+Notes:
+
+1. **Engine lookups: 1, 0, 0** by review. Every run read `docs/api.md` (sprite sheets section); the trace also flags runs a and c for a `grep` inside the engine copy's `docs/`, which is public documentation and does not count. Run a then searched `crates/keel-app/src` for `fn ms_since` to see how it counts ticks: the one real lookup. All three loaded the sheet with `ctx.add_sheet(sheet!("hero"))?`, resolved both clips in `new`, stored the run's start tick in the simulation and drew `clip.sprite(frame.ms_since(..), ..)` with `.flip_x(..)`, and added a scenario of their own to `keel.verify`.
+2. **Retries: 1, 0, 0** by review. Run a's first edit, a Python script through `bash`, did not compile (`input.held(action)` on a `&&str`); the trace says 0 because it only counts failures after an `edit` or `write` call, as in B01 run f.
+3. **What the tokens went to.** Peak context stayed at 19–26 k; the totals come from requests re-reading the cache, and the number of requests follows how much each agent checked the picture. Every run took a `--screenshot` of its own (from the template's `AGENTS.md`), cropped it with PIL and viewed it with `read`: run a 4 times plus 3 failed attempts, run b once plus 1, run c once. The failed reads were a harness effect, not Keel's: a PNG written through `bash` was not yet visible to the `read` tool a moment later, and a retry or `sleep 1` worked. Fewer, cheaper visual checks (a cropped capture, say) are the obvious lever; candidates for Phase 5.
+4. B02 and B01 are different tasks; do not compare their token counts. Three runs are a development signal.
 

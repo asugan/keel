@@ -47,28 +47,4 @@ It prepares the work directory as a run does, without the warm-up or an agent, a
 | --- | --- | --- |
 | [mover-dt](tasks/mover-dt) | "the box barely moves when I hold an arrow key" | `mover`'s step multiplies by `dt` twice. The fix must make the project's `keel verify` pass, pass a hidden scenario with diagonal, up and left movement and a wall, and leave the engine, tools, `keel.verify` and `mover.scenario` unchanged. Scaling only the input and leaving the drift per tick fails both scenarios. |
 | [b01-enemy-lives](tasks/b01-enemy-lives) | A fresh `keel new` game and a feature request: an enemy patrolling x 160, three lives, a reset to the start on contact, no movement at 0 lives, lives on screen, fields `lives`, `enemy.x` and `enemy.y`. | The game's own `keel verify` and its original fmt, clippy and test checks pass, `coin.scenario` as it was at the start passes (additions are fine), and four hidden scenarios hold: the enemy patrols without input, contact costs exactly one life and resets the player, a second and third contact cost one each and 0 lives stops the player, standing two units beside the enemy costs nothing. Tolerances allow either update order and either turn-around rule. A stationary enemy, a life lost every tick without a reset, an enemy that hits only once and a moved coin with a weakened coin scenario are rejected. |
-
-## Trace fields
-
-`keel bench trace SESSION.jsonl [--out PATH]` computes the session part for any pi session, including interactive ones.
-
-| Field | Meaning |
-| --- | --- |
-| `prompt`, `model`, `thinking` | The first user message and the model and thinking level selected. |
-| `context` | Characters of each system prompt section and of the tool schemas, the tools offered and characters injected by extensions. A fresh session's fixed cost. |
-| `tokens` | Provider usage summed over all requests: `input` (uncached), `cache_read`, `cache_write`, `output`, `total`, and `peak_context`, the largest single prompt. |
-| `requests`, `stops` | Model requests and their stop reasons. |
-| `elapsed_ms`, `model_ms`, `tool_ms` | From the prompt to the last message; time spent in model requests and in tools. `wall_ms` (run only) is the agent process from start to exit. |
-| `tool_calls`, `tools`, `calls` | Calls in total, per tool and one by one: input (first 300 characters), check kind, duration, error and result size. |
-| `result_chars` | Characters tool results added to the context. |
-| `checks` | Shell commands that check the project, by kind (`verify`, `test`, `run` for `--scenario`/`--replay`/`--ticks`/`--compare`, `build` for build, clippy and fmt), with runs and failures. |
-| `retries` | Failed checks after the agent's first successful edit. Failures before it reproduce the problem; failures after it are attempts that did not work yet. |
-| `tool_errors` | Every tool call that returned an error, checks included. |
-| `files` | Files read and edited through the file tools. `changes` (run only) is what the diff says, including shell edits. |
-| `engine_lookups` | Run only, for `keel new` tasks: tool calls whose input mentions the engine copy (`WORK-keel`), this checkout, or Cargo's registry or git sources, except as the start of a path to their `docs/` or `README`. Candidates to review, not a verdict: a lookup through an unusual path is missed. |
-
-Token totals are the provider's numbers. Characters are not tokens; divide by about four for English text and code when estimating.
-
-## Results
-
-Traces worth keeping are copied to `bench/results/` as `DATE-TASK-MODEL-RUN.json`, with the session log and the diff left in `target/`, and summarized in [RESULTS.md](RESULTS.md). Compare runs of the same task, model and thinking level; a single run is an example, not a benchmark.
+| [b02-hero-sheet](tasks/b02-hero-sheet) | A fresh `keel new` game with a supplied Aseprite export (`assets/sprites/hero.png` and `hero.json`, a 5×2 grid, `idle` at 400/100/400/100 ms and `run` at 60/120 ms) and a request: draw the hero instead of the square, centred, one unit per pixel; `run` while moving, restarting from its first frame, `idle` otherwise, frames as long as the sheet says; mirrored after moving left; fields `player.running` and `player.facing_left`. | The game's own and original checks pass, the sheet is unchanged, a hidden scenario checks running and facing, and seven `--scenario … --screenshot` captures match the reference's in a 60×60 square around the hero (`keel image compare`, ±1): idle, three points of a run (one where 100 ms frames would differ, one after the loop), running left, stopped facing left and a restarted run. The sample times allow a run start one tick later and an idle clip restarted on stopping. Always idle, uniform 100 ms frames, a run timed from the start of the game, no mirroring, facing that resets on stopping and a frame counter in the view are rejected. |

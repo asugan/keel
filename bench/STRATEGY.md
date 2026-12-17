@@ -1,13 +1,13 @@
 # Measuring the cost of game changes
 
-Can a fresh agent make a verified change using the generated project and public documentation alone? Use the [bench runner](README.md) for the mechanics. The tasks below are a plan; B01 exists and has [results](RESULTS.md). The existing `mover-dt` traces exercise an engine example, not a generated project.
+Can a fresh agent make a verified change using the generated project and public documentation alone? Use the [bench runner](README.md) for the mechanics. The tasks below are a plan; B01 and B02 exist and have [results](RESULTS.md). The existing `mover-dt` traces exercise an engine example, not a generated project.
 
 ## Task set
 
 | ID | Introduce | Change requested | What hidden checks should distinguish |
 | --- | --- | --- | --- |
 | [B01](tasks/b01-enemy-lives) | Before 3.2 | Add a moving enemy and three lives to the `keel new` coin game. Contact costs a life and resets the player to spawn. | Movement without player input, one loss per encounter, a second loss after re-entry, no movement at 0 lives, no damage on a near miss, coin collection still works. |
-| B02 | 3.2–3.3 | Animate the player using a supplied sheet. | Idle vs. running, timed frame changes, facing left and right. |
+| [B02](tasks/b02-hero-sheet) | 3.3 | Animate the player using a supplied sheet. | Idle vs. running, timed frame changes, facing left and right. |
 | B03 | 3.4 | Add automatic fire and projectile hits. | Nearest target, cooldown, one hit per projectile, misses. |
 | B04 | 3.4 | Display a health bar and score. | Offscreen output changes with state and stays in bounds at two aspect ratios. |
 | B05 | 3.5 | Add an enemy type and tune it without rebuilding. | New values take effect; invalid data preserves the last valid configuration. |

@@ -1,0 +1,252 @@
+{
+  "accept": {
+    "error": null,
+    "error_code": null,
+    "failed": [],
+    "file": "accept.verify",
+    "ms": 6228.2,
+    "passed": [
+      "checks",
+      "fmt",
+      "clippy",
+      "test",
+      "coin",
+      "assets",
+      "state",
+      "image-idle",
+      "image-run-early",
+      "image-run-late",
+      "image-run-wrapped",
+      "image-left",
+      "image-stopped-left",
+      "image-restart"
+    ],
+    "schema": 1,
+    "skipped": []
+  },
+  "accepted": true,
+  "agent": "pi",
+  "agent_command": [
+    "pi",
+    "-p",
+    "--no-extensions",
+    "--no-skills",
+    "--no-prompt-templates",
+    "--no-themes",
+    "--no-mcp",
+    "--session-dir",
+    "/home/asugan/Projects/keel/target/keel/bench/b02-hero-sheet/1797539198/session",
+    "--model",
+    "cliproxy-claude/claude-opus-5-5",
+    "--thinking",
+    "medium"
+  ],
+  "agent_exit": 0,
+  "answer": "The player's blue square is now the animated hero from `hero.png`/`hero.json`, and `keel verify` passes all checks (fmt, clippy, test, coin, and a new hero scenario).\n\n- **Drawing (`src/view.rs`):** the view loads the sheet and draws the hero centred on the player's smoothed position, one world unit per sheet pixel. The coin, background and score are unchanged.\n- **Animation:** while a direction is held, `run` plays, timed from the tick the player started moving, so it starts from its first frame every time. Otherwise `idle` plays. Frame lengths come from the sheet.\n- **Mirroring:** the hero is mirrored when `player.facing_left` is true.\n- **State (`src/sim.rs`):** I added `running_since: Option<u64>` (the tick movement started) and `facing_left`. Pressing left sets `facing_left`, pressing right clears it, and moving only up or down or stopping leaves it alone. Both are reported as `player.running` and `player.facing_left`. I also added a third field, `player.run_start` (0 while not running), since later ticks depend on it.\n- **Test (`scenarios/hero.scenario`, added to `keel.verify`):** covers when running starts and stops, facing left, keeping that facing when moving only up, and the run restarting from the start on each new move.\n\nI looked at one screenshot after holding left: the hero is mirrored and centred where the square was.\n\nThree things you might not expect:\n- **Overhang at walls:** the hero is 16 units wide but collision still uses the old 12-unit square. Against a wall it sticks out 2 units past the field edge.\n- **Left and right together:** holding both counts as not moving, so `idle` plays and the facing doesn't change.\n- **Pushing into a wall:** holding a direction into a wall counts as moving, so `run` keeps playing.",
+  "base": "743684d",
+  "before": {
+    "passed": true,
+    "report": {
+      "error": null,
+      "error_code": null,
+      "failed": [],
+      "file": "keel.verify",
+      "ms": 6731.0,
+      "passed": [
+        "fmt",
+        "clippy",
+        "test",
+        "coin"
+      ],
+      "schema": 1,
+      "skipped": []
+    }
+  },
+  "calls": [
+    {
+      "check": null,
+      "error": false,
+      "failed": null,
+      "input": "cd /tmp/keel-bench/b02-hero-sheet && ls -R | grep -v target | head -50 && cat src/sim.rs src/view.rs keel.verify assets/sprites/hero.json scenarios/*.scenario",
+      "ms": 12,
+      "result_chars": 9639,
+      "tool": "bash"
+    },
+    {
+      "check": null,
+      "error": false,
+      "failed": null,
+      "input": "cd /tmp/keel-bench/b02-hero-sheet-keel/docs && wc -l api.md && grep -n -i -E \"sprite|clip|anim|flip|mirror|ms\\(|since|time\" api.md | head -100",
+      "ms": 8,
+      "result_chars": 5095,
+      "tool": "bash"
+    },
+    {
+      "check": null,
+      "error": false,
+      "failed": null,
+      "input": "/tmp/keel-bench/b02-hero-sheet-keel/docs/api.md",
+      "ms": 7,
+      "result_chars": 4382,
+      "tool": "read"
+    },
+    {
+      "check": null,
+      "error": false,
+      "failed": null,
+      "input": "/tmp/keel-bench/b02-hero-sheet-keel/docs/api.md",
+      "ms": 1,
+      "result_chars": 3347,
+      "tool": "read"
+    },
+    {
+      "check": "run",
+      "error": false,
+      "failed": false,
+      "input": "cd /tmp/keel-bench/b02-hero-sheet && python3 - <<'EOF'\nimport re\np='src/sim.rs'; s=open(p).read()\ns=s.replace(\"\"\"    pub previous: [f32; 2],\n\"\"\",\"\"\"    pub previous: [f32; 2],\n    /// The tick the player started moving, while a direction is held.\n    pub running_since: Option<u64>,\n    /// The playe…",
+      "ms": 2941,
+      "result_chars": 362,
+      "tool": "bash"
+    },
+    {
+      "check": "verify",
+      "error": false,
+      "failed": false,
+      "input": "cd /tmp/keel-bench/b02-hero-sheet && cargo run -q -- --scenario scenarios/hero.scenario --screenshot target/hero_end.png >/dev/null; printf 'keel-scenario 1\\nticks 40\\n0 +left\\n' > target/l.scenario; cargo run -q -- --scenario target/l.scenario --screenshot target/hero_left.png > /dev/null; keel ver…",
+      "ms": 2263,
+      "result_chars": 149,
+      "tool": "bash"
+    },
+    {
+      "check": null,
+      "error": false,
+      "failed": null,
+      "input": "/tmp/keel-bench/b02-hero-sheet/target/hero_left.png",
+      "ms": 88,
+      "result_chars": 27,
+      "tool": "read"
+    }
+  ],
+  "changes": [
+    {
+      "added": 1,
+      "path": "keel.verify",
+      "removed": 0
+    },
+    {
+      "added": 27,
+      "path": "scenarios/hero.scenario",
+      "removed": 0
+    },
+    {
+      "added": 18,
+      "path": "src/sim.rs",
+      "removed": 0
+    },
+    {
+      "added": 20,
+      "path": "src/view.rs",
+      "removed": 14
+    }
+  ],
+  "checks": {
+    "run": {
+      "failed": 0,
+      "runs": 1
+    },
+    "verify": {
+      "failed": 0,
+      "runs": 1
+    }
+  },
+  "compactions": 0,
+  "context": {
+    "injected_chars": 0,
+    "sections": {
+      "cwd": 43,
+      "docs": 1326,
+      "model": 115,
+      "preamble": 126,
+      "project_context": 3313,
+      "rules": 589,
+      "tools": 274
+    },
+    "system_chars": 5786,
+    "tool_schema_chars": 2964,
+    "tools": [
+      "bash",
+      "edit",
+      "read",
+      "write"
+    ]
+  },
+  "cwd": "/tmp/keel-bench/b02-hero-sheet",
+  "dirty": true,
+  "elapsed_ms": 47939,
+  "engine_lookups": {
+    "calls": [
+      {
+        "index": 1,
+        "input": "cd /tmp/keel-bench/b02-hero-sheet-keel/docs && wc -l api.md && grep -n -i -E \"sprite|clip|anim|flip|mirror|ms\\(|since|time\" api.md | head -100",
+        "tool": "bash"
+      }
+    ],
+    "count": 1,
+    "markers": [
+      "b02-hero-sheet-keel",
+      "/home/asugan/Projects/keel",
+      ".cargo/registry/",
+      ".cargo/git/"
+    ]
+  },
+  "env": [
+    "VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json",
+    "WGPU_BACKEND=vulkan"
+  ],
+  "files": {
+    "edited": [],
+    "read": [
+      "-keel/docs/api.md",
+      "target/hero_left.png"
+    ]
+  },
+  "files_copied": 10,
+  "model": "cliproxy-claude/claude-opus-5-5",
+  "model_ms": 42502,
+  "project": {
+    "engine": "/tmp/keel-bench/b02-hero-sheet-keel",
+    "kind": "keel new",
+    "name": "game"
+  },
+  "prompt": "Replace the player's blue square with the animated hero in `assets/sprites/hero.png` and `hero.json`. They are an Aseprite export with two clips, `idle` and `run`.\n\n- Draw the hero instead of the square, centred on the player's position, one world unit per sheet pixel. Leave everything else on screen as it is.\n- While the player is moving (a direction is held), play `run`. It starts from its first frame every time the player starts moving. Otherwise play `idle`. Each frame lasts as long as the sheet says.\n- The art faces right. Mirror it when the player last moved left. It keeps facing that way when the player stops or moves only up or down.\n\nCall the new state fields `player.running` and `player.facing_left`.",
+  "requests": 8,
+  "result_chars": 23001,
+  "retries": 0,
+  "session": "01a285af-9046-74b0-8266-b1c43e7f2e40",
+  "start_tree": "bbedaa62dabc99dfcae65763cc5538c8af9d5da2",
+  "stops": {
+    "stop": 1,
+    "toolUse": 7
+  },
+  "task": "b02-hero-sheet",
+  "thinking": "medium",
+  "tokens": {
+    "cache_read": 93825,
+    "cache_write": 14836,
+    "input": 16,
+    "output": 4371,
+    "peak_context": 18983,
+    "total": 113048
+  },
+  "tool_calls": 7,
+  "tool_errors": 0,
+  "tool_ms": 5320,
+  "tools": {
+    "bash": 4,
+    "read": 3
+  },
+  "user_messages": 1,
+  "wall_ms": 48336.7,
+  "warm_ms": 6733.1,
+  "work": "/tmp/keel-bench/b02-hero-sheet"
+}
