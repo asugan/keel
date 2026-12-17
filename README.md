@@ -23,7 +23,7 @@ Keel is designed for agents that **build games**, not for running a language mod
 | Fewer tokens | Return a short answer first. Make detailed logs and images available when the agent needs them. Count retries and failed attempts, too. |
 | Fast games | Keep the simulation independent of the GPU, batch sprites and measure frame times and web download sizes. |
 
-**Early development.** Keel starts with 2D rendering. The runtime, native and browser examples, offscreen rendering and capture tools work today. So do headless simulation ticks, tick-indexed input, plain-text input replays, named state fields, state checkpoints, scenario tests that report the first failing tick, stable error codes, a single `keel verify` command for a project's required checks and `keel bench`, which measures what a fresh agent spends on a task. Next on the [roadmap](docs/roadmap.md#phase-3--minimal-game-authoring-api): a minimal game authoring API. A high-level game API and MCP integration are not available yet.
+**Early development.** Keel starts with 2D rendering. The runtime, native and browser examples, offscreen rendering and capture tools work today. So do headless simulation ticks, tick-indexed input, plain-text input replays, named state fields, state checkpoints, scenario tests that report the first failing tick, stable error codes, a single `keel verify` command for a project's required checks, `keel bench`, which measures what a fresh agent spends on a task, and `keel new`, which creates a game project that passes its own checks. Next on the [roadmap](docs/roadmap.md#phase-3--minimal-game-authoring-api): a minimal game authoring API. A high-level game API and MCP integration are not available yet.
 
 ## Quickstart
 
@@ -125,6 +125,18 @@ cargo run -p keel-cli -- web run --example mover --fields box
 For a WebGPU-only deployment, add `--no-default-features` to `web build`. This removes the fallback, so check your target browsers first.
 
 </details>
+
+## Start a game
+
+`keel new` creates a game project outside this repository. It depends on this checkout by path and starts from its `Cargo.lock` and `rust-toolchain.toml`, so it builds with the versions Keel is tested with:
+
+```sh
+cargo install --locked --path crates/keel-cli    # puts `keel` on PATH
+keel new ~/games/coin-game
+cd ~/games/coin-game && keel verify
+```
+
+The project has one scene, a player that walks into a coin. `src/sim.rs` holds the state and rules, `src/view.rs` draws them, and `scenarios/coin.scenario` checks the score and position at exact ticks. A short `AGENTS.md` lists the commands and rules an agent needs, and `keel.verify` runs fmt, clippy, the tests and the scenario. The first `keel verify` builds the engine, which takes about 1.5 minutes. `--name` sets the package name (the directory's name by default) and `--keel PATH` sets another checkout. `keel new` never writes into a directory that is not empty (`E104`).
 
 ## How a Keel game works
 
@@ -270,6 +282,7 @@ test: cargo test
 wasm-render: cargo clippy -p keel-render --target wasm32-unknown-unknown -- -D warnings
 wasm-app: cargo clippy -p keel-app --target wasm32-unknown-unknown --lib --examples -- -D warnings
 scenario: cargo run -q -p keel-app --example mover -- --scenario crates/keel-app/examples/mover.scenario
+new-project: cargo test -q -p keel-cli --test new -- --ignored
 ```
 
 ```sh
@@ -280,7 +293,7 @@ cargo run -q -p keel-cli -- verify test     # only some, by name
 Output from each check goes to `target/keel/verify/NAME.log`. If every check passes, stderr is empty and stdout gets one short line:
 
 ```json
-{"error":null,"error_code":null,"failed":[],"file":"keel.verify","ms":6206.4,"passed":["fmt","clippy","test","wasm-render","wasm-app","scenario"],"schema":1,"skipped":[]}
+{"error":null,"error_code":null,"failed":[],"file":"keel.verify","ms":10791.5,"passed":["fmt","clippy","test","wasm-render","wasm-app","scenario","new-project"],"schema":1,"skipped":[]}
 ```
 
 A failure lists the log lines that explain it, such as compiler errors with their location, panics with their message, failed tests and rustfmt diffs, so the agent rarely needs to open the log:
@@ -376,7 +389,7 @@ Start with the [roadmap](docs/roadmap.md) for priorities and the [contribution g
 | [`keel-core`](crates/keel-core) | Simulation interface, headless sessions, input actions, state fields and checkpoints, replays, scenarios, seeded RNG and fixed-step clock. No window, GPU, audio device or OS dependency. |
 | [`keel-render`](crates/keel-render) | `wgpu` rendering, WGSL shaders, cameras, sprite batching and PNG readback. |
 | [`keel-app`](crates/keel-app) | `winit` window, browser canvas, game loop and run reports. |
-| [`keel-cli`](crates/keel-cli) | Web builds, local server, headless Chrome automation and `keel verify`. |
+| [`keel-cli`](crates/keel-cli) | `keel new` and its [project template](crates/keel-cli/template), web builds, local server, headless Chrome automation, `keel verify` and `keel bench`. |
 
 ```sh
 cargo fmt --all

@@ -1,0 +1,24 @@
+[package]
+name = "{{name}}"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+keel-app = { path = {{keel_app}} }
+
+# A project of its own, even inside another workspace's directory.
+[workspace]
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+# `keel web build` uses this profile.
+[profile.wasm-release]
+inherits = "release"
+opt-level = "z"
+lto = true
+panic = "abort"
+# Keep the target_features section for wasm-bindgen; `wasm-opt` strips the rest.
+strip = "debuginfo"

@@ -1,0 +1,36 @@
+# {{name}}
+
+A game built with Keel. Every change must be checkable without anyone watching the screen.
+
+## Before finishing any change
+
+```sh
+cargo fmt
+keel verify
+```
+
+`keel verify` runs the checks in `keel.verify` and prints one JSON line. On failure read `failed[].excerpt`; open `failed[].log` only if that is not enough. Rerun one check by name: `keel verify coin`.
+
+## Files
+
+- `src/sim.rs`: state and rules, a `Simulation`. Fixed ticks, named `ACTIONS` and `SETTINGS`.
+- `src/view.rs`: drawing, a `Game`. Reads the simulation each frame and maps keys to actions.
+- `scenarios/*.scenario`: input at exact ticks plus expectations on state fields.
+
+## Run
+
+```sh
+cargo run -q -- --ticks 600 --fields player,score          # headless JSON report, no window or GPU
+cargo run -q -- --scenario scenarios/coin.scenario
+SPEED=200 cargo run -q -- --ticks 60 --fields speed        # a setting, without rebuilding
+cargo run -q -- --frames 60 --screenshot target/shot.png   # needs a display
+keel web run --bin {{name}} --screenshot target/web.png    # headless Chrome
+```
+
+## Rules
+
+- Game state and rules go in the simulation; the view only draws. Never read the clock or use unseeded randomness: use `tick.dt32()` and `tick.rng`.
+- Register every field later ticks depend on in `inspect`. Check behaviour by asserting on fields, not with prints.
+- Give each new behaviour a scenario, or a `Session` test in `src/sim.rs`, and add new scenario files to `keel.verify`. Scenario format: `keel-scenario 1`, optional `seed N` and `ticks N`, input lines `TICK +action -action`, and `expect TICKS FIELD OP VALUE [within T]` checked after that many ticks (`expect 76 score = 1`, `expect 0..=end player.y >= 0`).
+- Failures print `error[CODE]: file:line: message`. A failing expectation names the first failing tick. Use `--compare OTHER.scenario` to find where two runs first differ.
+- Keel itself is at `{{keel}}`. Its error codes are listed in `docs/diagnostics.md`.

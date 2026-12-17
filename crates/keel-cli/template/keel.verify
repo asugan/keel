@@ -1,0 +1,8 @@
+keel-verify 1
+# The checks every change must pass: keel verify
+# Each runs from this directory without a shell; output goes to
+# target/keel/verify/NAME.log. Run `cargo fmt` first: fmt only checks.
+fmt: cargo fmt --check
+clippy: cargo clippy --all-targets -- -D warnings
+test: cargo test
+coin: cargo run -q -- --scenario scenarios/coin.scenario

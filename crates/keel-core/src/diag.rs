@@ -28,6 +28,8 @@ impl Code {
     pub const BAD_OPTION_VALUE: Code = Code(102);
     /// Options that cannot be used together, or not on this platform.
     pub const OPTION_CONFLICT: Code = Code(103);
+    /// `keel new` into a directory that is not empty.
+    pub const DESTINATION_EXISTS: Code = Code(104);
 
     /// More actions declared than [`crate::MAX_ACTIONS`].
     pub const TOO_MANY_ACTIONS: Code = Code(201);
@@ -104,6 +106,7 @@ impl Code {
         Self::UNKNOWN_OPTION,
         Self::BAD_OPTION_VALUE,
         Self::OPTION_CONFLICT,
+        Self::DESTINATION_EXISTS,
         Self::TOO_MANY_ACTIONS,
         Self::BAD_ACTION_NAME,
         Self::DUPLICATE_ACTION,

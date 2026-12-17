@@ -54,6 +54,7 @@ Codes never change meaning. Messages may be reworded; match on the code, not the
 | E101 | `UNKNOWN_OPTION` | An option, command or argument that does not exist. The closest option is suggested. |
 | E102 | `BAD_OPTION_VALUE` | An option without its value, or with one that does not parse (also an unknown `keel web build --example`). |
 | E103 | `OPTION_CONFLICT` | Options that cannot be used together (`--scenario` with `--replay`), are missing a required partner, or are not available here (files in a browser). |
+| E104 | `DESTINATION_EXISTS` | `keel new` into a path that exists and is not an empty directory. Choose a new directory; nothing was written. |
 
 ### E2xx — game definition (exit 3)
 

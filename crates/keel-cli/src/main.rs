@@ -4,6 +4,7 @@
 //! keel web build --example sprites            # WASM + JS + index.html, sizes as JSON
 //! keel web serve target/keel-web/sprites      # dev server
 //! keel web run --example sprites --frames 120 --screenshot target/keel/web.png
+//! keel new my-game                             # a project that passes keel verify
 //! keel verify                                 # the checks in keel.verify
 //! keel bench run bench/tasks/mover-dt          # an agent on a task, traced
 //! ```
@@ -15,6 +16,7 @@
 mod args;
 mod bench;
 mod build;
+mod new;
 mod run;
 mod serve;
 mod trace;
@@ -41,9 +43,17 @@ impl<T, E: std::fmt::Display> Coded<T> for Result<T, E> {
     }
 }
 const USAGE: &str = "\
-Usage: keel web <build|serve|run> [options]
+Usage: keel new PATH [options]
+       keel web <build|serve|run> [options]
        keel verify [NAME...] [options]
        keel bench <run|trace> [options]
+
+keel new PATH     Create a game project in PATH (new or empty) with
+                  AGENTS.md, one scene, one scenario and keel.verify
+  --name NAME           package name (default: the directory's name)
+  --keel PATH           Keel checkout to depend on (default: the one this
+                        keel was built from); its Cargo.lock and
+                        rust-toolchain.toml are copied
 
 keel verify       Run the project's required checks, listed in keel.verify
   NAME...               run only these checks
@@ -127,6 +137,11 @@ fn main() -> ExitCode {
             args::ServeArgs::parse(rest).and_then(|a| serve::command(&a))
         }
         ["web", "run", rest @ ..] => args::RunArgs::parse(rest).and_then(|a| run::command(&a)),
+        ["new", "-h" | "--help", ..] => {
+            println!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        ["new", rest @ ..] => args::NewArgs::parse(rest).and_then(|a| new::command(&a)),
         ["verify", "-h" | "--help", ..] => {
             println!("{USAGE}");
             return ExitCode::SUCCESS;
@@ -155,15 +170,17 @@ fn main() -> ExitCode {
                 }
                 ["bench", command, ..] => keel_core::diag::suggest(command, ["run", "trace"])
                     .map_or_else(String::new, |s| format!("; did you mean \"bench {s}\"?")),
-                [command, ..] => keel_core::diag::suggest(command, ["web", "verify", "bench"])
-                    .map_or_else(String::new, |s| format!("; did you mean \"{s}\"?")),
+                [command, ..] => {
+                    keel_core::diag::suggest(command, ["new", "web", "verify", "bench"])
+                        .map_or_else(String::new, |s| format!("; did you mean \"{s}\"?"))
+                }
                 _ => String::new(),
             };
             Err(Diagnostic::new(
                 Code::UNKNOWN_OPTION,
                 format!(
-                    "unknown command: keel {}{hint} (expected keel web build|serve|run, keel verify \
-                     or keel bench run|trace)",
+                    "unknown command: keel {}{hint} (expected keel new, keel web build|serve|run, \
+                     keel verify or keel bench run|trace)",
                     args.join(" ")
                 ),
             ))

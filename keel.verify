@@ -8,3 +8,5 @@ test: cargo test
 wasm-render: cargo clippy -p keel-render --target wasm32-unknown-unknown -- -D warnings
 wasm-app: cargo clippy -p keel-app --target wasm32-unknown-unknown --lib --examples -- -D warnings
 scenario: cargo run -q -p keel-app --example mover -- --scenario crates/keel-app/examples/mover.scenario
+# A project from `keel new` passes its own keel verify (slow after engine changes).
+new-project: cargo test -q -p keel-cli --test new -- --ignored

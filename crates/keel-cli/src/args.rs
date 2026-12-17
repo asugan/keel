@@ -212,6 +212,41 @@ impl BenchTraceArgs {
     }
 }
 
+/// `keel new PATH`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NewArgs {
+    pub path: PathBuf,
+    /// Package name; defaults to the directory's name.
+    pub name: Option<String>,
+    /// Keel checkout to depend on; defaults to the one `keel` was built from.
+    pub keel: Option<PathBuf>,
+}
+
+impl NewArgs {
+    pub fn parse(args: &[&str]) -> Result<Self, Diagnostic> {
+        let (mut path, mut name, mut keel) = (None, None, None);
+        let mut rest = args.iter().copied();
+        while let Some(arg) = rest.next() {
+            let mut value = || {
+                rest.next()
+                    .ok_or_else(|| bad(format!("{arg} needs a value")))
+            };
+            match arg {
+                "--name" => name = Some(value()?.to_owned()),
+                "--keel" => keel = Some(PathBuf::from(value()?)),
+                _ if arg.starts_with('-') => return Err(unknown(arg, ["--name", "--keel"])),
+                p if path.is_none() => path = Some(PathBuf::from(p)),
+                extra => return Err(bad(format!("one project at a time; unexpected {extra:?}"))),
+            }
+        }
+        Ok(Self {
+            path: path.ok_or_else(|| bad("keel new needs a directory: keel new PATH"))?,
+            name,
+            keel,
+        })
+    }
+}
+
 impl VerifyArgs {
     pub fn parse(args: &[&str]) -> Result<Self, Diagnostic> {
         let mut verify = Self::default();
