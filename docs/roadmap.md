@@ -37,10 +37,10 @@ Build the smallest complete loop first: **input → tick → inspect → assert 
 
 ## Phase 3 — Minimal game authoring API
 
-- [x] Generate a runnable project with a short `AGENTS.md`, one scene and one passing scenario. `keel new PATH` writes a project from the [template](../crates/keel-cli/template): a player that walks into a coin (`src/sim.rs` state and rules, `src/view.rs` drawing), `scenarios/coin.scenario`, a `Session` test, a 40-line `AGENTS.md` and a `keel.verify` with fmt, clippy, tests and the scenario. It depends on the Keel checkout by path, copies its `Cargo.lock` and `rust-toolchain.toml` and runs `git init` (not inside another repository, nor with `--no-git`). A git dependency for projects built elsewhere, such as CI, is still to do. The `new-project` check builds a fresh project and runs its `keel verify`. The project also builds for the web, where the WebGPU and WebGL2 builds are 731 KB brotli. Not yet measured with `keel bench`.
+- [x] Generate a runnable project with a short `AGENTS.md`, one scene and one passing scenario. `keel new PATH` writes a project from the [template](../crates/keel-cli/template): a player that walks into a coin (`src/sim.rs` state and rules, `src/view.rs` drawing), `scenarios/coin.scenario`, a `Session` test, a 40-line `AGENTS.md` and a `keel.verify` with fmt, clippy, tests and the scenario. It depends on the Keel checkout by path, copies its `Cargo.lock` and `rust-toolchain.toml` and runs `git init` (not inside another repository, nor with `--no-git`). A git dependency for projects built elsewhere, such as CI, is still to do. The `new-project` check builds a fresh project and runs its `keel verify`. The project also builds for the web, where the WebGPU and WebGL2 builds are 731 KB brotli. Before changing the gameplay API, establish the [B01 baseline](../bench/STRATEGY.md) on a generated project and rerun it after the change.
 - [ ] Expose a small gameplay API over assets, sprites, animation, input and cameras. Hide GPU setup from normal game code.
-- [ ] Add named assets, atlas support, scenes, prefabs and validated content references.
-- [ ] Implement only the collision, text, UI and audio required by the first game.
+- [ ] Add named assets, atlas support, scenes, prefabs and validated content references. Start with the [mage sprite export and validation contract](asset-pipeline.md).
+- [ ] Implement only the collision, text, UI and audio required by [Last Ember](#phase-4--first-complete-game).
 - [ ] Reload balance data without recompiling. Reject invalid edits without losing the previous valid configuration.
 - [ ] Ship tested examples and version-matched API lookup.
 - [ ] Measure incremental builds, reload latency, diagnostics and WASM size after dependency changes.
@@ -49,12 +49,19 @@ Build the smallest complete loop first: **input → tick → inspect → assert 
 
 ## Phase 4 — First complete game
 
-- [ ] Build an original small 2D arcade game outside the engine workspace using the public interface.
+**[Last Ember](games/last-ember.md)** is a single-screen, top-down pixel art survival game for desktop and web. As the last fire mage, survive five minutes in one fixed arena. Losing all health ends the run.
+
+- [ ] Build the game outside the engine workspace using only Keel's public interface.
+- [ ] Move with WASD, arrow keys or a virtual joystick. The mage's single weapon automatically fires at the nearest enemy.
+- [ ] Spawn increasingly difficult waves at the arena edges. Include skeletons (standard), bats (fast but fragile), golems (slow but tough) and one boss.
+- [ ] Drop XP crystals on enemy defeat. On each level-up, offer three distinct upgrades drawn using the simulation's seeded RNG from six options: damage, fire rate, movement speed, extra projectile, maximum health and pickup radius.
 - [ ] Include movement, enemies, collisions, score, animation, sound, menu, pause, game over and restart.
 - [ ] Support desktop and touch controls and verify layouts at multiple viewport sizes.
-- [ ] Run deterministic scenarios for the main loop, loss and restart; verify the browser build.
+- [ ] Run deterministic scenarios for combat, leveling up, surviving five minutes, loss and restart; verify the browser build.
 - [ ] Record each engine source lookup, recurring compiler issue, manual intervention and expensive tool response.
 - [ ] Compare the game against the runtime and development budgets in the [report](agent-native-report.md).
+
+**Out of scope:** extra characters, persistent upgrades, shops, inventory, procedural maps, multiplayer, complex pathfinding and ads.
 
 **Exit:** a fresh session can build, play, modify and verify the game without private engine knowledge. Rank remaining friction by measured token cost and failure frequency. Decide whether Rust plus data is sufficient before adding a scripting runtime.
 
