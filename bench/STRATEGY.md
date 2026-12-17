@@ -22,7 +22,7 @@ Can a fresh agent make a verified change using the generated project and public 
 
 ## Reporting
 
-Record results in [RESULTS.md](RESULTS.md), one row per task version and revision. Link the [retained traces](results/) and record model, thinking level and environment. Keep full sessions and diffs local. B01 has a [baseline](RESULTS.md#b01-v1-before-32) from before 3.2.
+Record results in [RESULTS.md](RESULTS.md), one row per task version and revision. Link the [retained traces](results/) and record model, thinking level and environment. Keep full sessions and diffs local. B01 has a [baseline](RESULTS.md#b01-v1-before-32) from before 3.2 and a [rerun](RESULTS.md#b01-v1-after-32) after it.
 
 | Task | Revision | Accepted / attempted | Total tokens | Cache reads | Tool calls | Retries | Engine lookups | Wall seconds |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
