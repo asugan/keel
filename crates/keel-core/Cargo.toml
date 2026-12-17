@@ -1,0 +1,11 @@
+[package]
+name = "keel-core"
+description = "Platform-independent core of the Keel engine: fixed-step clock and simulation loop."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true
