@@ -1,18 +1,24 @@
+use crate::readback::{PendingImage, Readback};
 use crate::{Color, Gpu, RenderError};
-#[cfg(not(target_arch = "wasm32"))]
-use crate::{Image, readback::Readback};
 
-/// How a window surface presents frames.
+/// How a window surface is created and presents frames.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SurfaceOptions {
     /// Wait for the display's vertical sync. Off renders as fast as possible,
-    /// which is useful for measuring frame cost.
+    /// which is useful for measuring frame cost. Browsers always use vsync.
     pub vsync: bool,
+    /// Backends to choose from. `None` means all, or `WGPU_BACKEND` when set
+    /// (native only). In browsers, WebGPU is preferred and WebGL2 is the
+    /// fallback when it is unavailable.
+    pub backends: Option<wgpu::Backends>,
 }
 
 impl Default for SurfaceOptions {
     fn default() -> Self {
-        Self { vsync: true }
+        Self {
+            vsync: true,
+            backends: None,
+        }
     }
 }
 
@@ -20,7 +26,12 @@ impl Default for SurfaceOptions {
 pub struct WindowSurface {
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
-    can_capture: bool,
+    /// sRGB format frames are drawn in; may differ from `config.format`
+    /// when the surface itself has no sRGB format (WebGPU canvases).
+    view_format: wgpu::TextureFormat,
+    /// Whether presented frames can be copied from directly. When not
+    /// (WebGL2), captured frames are drawn a second time into a texture.
+    copyable: bool,
 }
 
 /// What happened to a frame passed to [`WindowSurface::render`].
@@ -28,9 +39,9 @@ pub struct WindowSurface {
 pub enum FrameOutcome {
     /// The frame was drawn and shown.
     Presented,
-    /// The frame was drawn, shown and also read back.
-    #[cfg(not(target_arch = "wasm32"))]
-    Captured(Image),
+    /// The frame was drawn and shown, and its pixels are on their way back
+    /// from the GPU.
+    Captured(PendingImage),
     /// Nothing was drawn, e.g. the window is minimised or hidden, or the
     /// surface was reconfigured. Try again next frame.
     Skipped(SkipReason),
@@ -59,16 +70,21 @@ impl WindowSurface {
             ));
         }
         // An sRGB format makes the GPU apply gamma, matching offscreen
-        // targets, so the same pipeline looks the same in both.
+        // targets, so the same pipeline looks the same in both. WebGPU
+        // canvases only offer non-sRGB formats but accept an sRGB view.
         let format = caps
             .formats
             .iter()
             .copied()
             .find(wgpu::TextureFormat::has_srgb_suffix)
             .unwrap_or(caps.formats[0]);
-        let can_capture = caps.usages.contains(wgpu::TextureUsages::COPY_SRC);
+        let view_format = format.add_srgb_suffix();
+        // wgpu reports only RENDER_ATTACHMENT for WebGPU canvases, but the
+        // WebGPU spec lets a canvas texture be copied from.
+        let is_webgpu = gpu.adapter().get_info().backend == wgpu::Backend::BrowserWebGpu;
+        let copyable = caps.usages.contains(wgpu::TextureUsages::COPY_SRC) || is_webgpu;
         let mut usage = wgpu::TextureUsages::RENDER_ATTACHMENT;
-        if can_capture {
+        if copyable {
             usage |= wgpu::TextureUsages::COPY_SRC;
         }
         let present_mode = choose_present_mode(&caps.present_modes, options.vsync);
@@ -81,12 +97,17 @@ impl WindowSurface {
             desired_maximum_frame_latency: 2,
             present_mode,
             alpha_mode: caps.alpha_modes[0],
-            view_formats: vec![],
+            view_formats: if view_format == format {
+                vec![]
+            } else {
+                vec![view_format]
+            },
         };
         let mut this = Self {
             surface,
             config,
-            can_capture,
+            view_format,
+            copyable,
         };
         if width > 0 && height > 0 {
             this.configure(gpu);
@@ -94,9 +115,10 @@ impl WindowSurface {
         Ok(this)
     }
 
-    /// Format pipelines drawing to this surface must use.
+    /// Format pipelines drawing to this surface must use (always sRGB when
+    /// the platform has one).
     pub fn format(&self) -> wgpu::TextureFormat {
-        self.config.format
+        self.view_format
     }
 
     /// Current size in physical pixels.
@@ -107,11 +129,6 @@ impl WindowSurface {
     /// The present mode chosen for the `vsync` option.
     pub fn present_mode(&self) -> wgpu::PresentMode {
         self.config.present_mode
-    }
-
-    /// Whether frames can be read back with `capture = true`.
-    pub fn can_capture(&self) -> bool {
-        self.can_capture
     }
 
     /// Call when the window is resized. A zero size (minimised) is
@@ -135,21 +152,20 @@ impl WindowSurface {
 
     /// Clears the next frame to `clear`, lets `draw` record into the render
     /// pass and presents it. With `capture`, the presented pixels are also
-    /// read back (native only, needs [`WindowSurface::can_capture`]).
+    /// read back.
+    ///
+    /// Where the window cannot be copied from (WebGL2), a captured frame is
+    /// drawn a second time, into a texture of the same format, so `draw`
+    /// must be repeatable within a frame.
     pub fn render(
         &mut self,
         gpu: &Gpu,
         clear: Color,
         capture: bool,
-        draw: impl FnOnce(&mut wgpu::RenderPass<'_>),
+        mut draw: impl FnMut(&mut wgpu::RenderPass<'_>),
     ) -> Result<FrameOutcome, RenderError> {
         if self.config.width == 0 || self.config.height == 0 {
             return Ok(FrameOutcome::Skipped(SkipReason::ZeroSize));
-        }
-        if capture && !self.can_capture {
-            return Err(RenderError::Readback(
-                "this surface does not support COPY_SRC, so frames cannot be captured".into(),
-            ));
         }
 
         let frame = match self.surface.get_current_texture() {
@@ -179,41 +195,52 @@ impl WindowSurface {
         #[cfg(not(target_arch = "wasm32"))]
         let scopes = crate::gpu::ErrorScopes::push(gpu.device());
 
-        let view = frame
-            .texture
-            .create_view(&wgpu::TextureViewDescriptor::default());
+        let view = frame.texture.create_view(&wgpu::TextureViewDescriptor {
+            format: Some(self.view_format),
+            ..Default::default()
+        });
         let mut encoder = gpu
             .device()
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("keel window frame"),
             });
-        crate::pass::clear_and_draw(&mut encoder, &view, clear, draw);
+        crate::pass::clear_and_draw(&mut encoder, &view, clear, &mut draw);
 
-        #[cfg(not(target_arch = "wasm32"))]
-        let readback = if capture {
-            Some(Readback::record(
+        let readback = match (capture, self.copyable) {
+            (false, _) => None,
+            (true, true) => Some(Readback::record(
                 gpu.device(),
                 &mut encoder,
                 &frame.texture,
-            )?)
-        } else {
-            None
+            )?),
+            (true, false) => {
+                let copy = gpu.device().create_texture(&wgpu::TextureDescriptor {
+                    label: Some("keel frame capture"),
+                    size: frame.texture.size(),
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: self.view_format,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                    view_formats: &[],
+                    texture_binding_view_dimension: None,
+                });
+                let copy_view = copy.create_view(&wgpu::TextureViewDescriptor::default());
+                crate::pass::clear_and_draw(&mut encoder, &copy_view, clear, &mut draw);
+                Some(Readback::record(gpu.device(), &mut encoder, &copy)?)
+            }
         };
 
         gpu.queue().submit([encoder.finish()]);
         gpu.queue().present(frame);
 
         #[cfg(not(target_arch = "wasm32"))]
-        {
-            scopes.pop()?;
-            if let Some(readback) = readback {
-                return Ok(FrameOutcome::Captured(readback.finish(gpu)?));
-            }
-        }
-        #[cfg(target_arch = "wasm32")]
-        let _ = capture;
+        scopes.pop()?;
 
-        Ok(FrameOutcome::Presented)
+        Ok(match readback {
+            Some(readback) => FrameOutcome::Captured(readback.start()),
+            None => FrameOutcome::Presented,
+        })
     }
 }
 

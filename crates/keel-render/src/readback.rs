@@ -1,5 +1,7 @@
-//! Copying textures back to the CPU. Native only for now: it blocks until the
-//! GPU is done, which browsers do not allow.
+//! Copying textures back to the CPU. Natively this can block until the GPU
+//! is done; browsers do not allow that, so there the copy is polled.
+
+use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::{Gpu, Image, RenderError};
 
@@ -64,40 +66,118 @@ impl Readback {
         })
     }
 
-    /// Waits for the copy (submit it first) and returns RGBA8 pixels.
-    pub(crate) fn finish(self, gpu: &Gpu) -> Result<Image, RenderError> {
-        let (tx, rx) = std::sync::mpsc::channel();
+    /// Starts mapping the buffer. Submit the copy first.
+    pub(crate) fn start(self) -> PendingImage {
+        let state: MapState = Arc::new(Mutex::new(None));
+        let done = state.clone();
         self.buffer
             .map_async(wgpu::MapMode::Read, .., move |result| {
-                // The receiver only goes away if this function already returned.
-                let _ = tx.send(result);
+                *done.lock().unwrap_or_else(PoisonError::into_inner) = Some(result);
             });
-        gpu.device()
-            .poll(wgpu::PollType::wait_indefinitely())
-            .map_err(|err| RenderError::Readback(err.to_string()))?;
-        rx.recv()
-            .map_err(|_| RenderError::Readback("map callback never ran".into()))?
-            .map_err(|err| RenderError::Readback(err.to_string()))?;
+        PendingImage {
+            readback: self,
+            state,
+        }
+    }
 
-        let row = self.width as usize * 4;
-        let mut pixels = Vec::with_capacity(row * self.height as usize);
+    /// Waits for the copy (submit it first) and returns RGBA8 pixels.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn finish(self, gpu: &Gpu) -> Result<Image, RenderError> {
+        self.start().wait(gpu)
+    }
+}
+
+type MapState = Arc<Mutex<Option<Result<(), wgpu::BufferAsyncError>>>>;
+
+/// Pixels on their way back from the GPU, e.g. a captured window frame.
+///
+/// Natively, [`PendingImage::wait`] blocks until they arrive. Browsers do not
+/// allow blocking: check [`PendingImage::is_ready`] once per frame (the
+/// browser completes the copy on its own) and then call
+/// [`PendingImage::into_image`].
+pub struct PendingImage {
+    readback: Readback,
+    state: MapState,
+}
+
+impl std::fmt::Debug for PendingImage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PendingImage")
+            .field("width", &self.readback.width)
+            .field("height", &self.readback.height)
+            .field("ready", &self.done())
+            .finish()
+    }
+}
+
+impl PendingImage {
+    fn done(&self) -> bool {
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_some()
+    }
+
+    /// Whether the pixels have arrived (or the copy failed). Never blocks.
+    pub fn is_ready(&self, gpu: &Gpu) -> bool {
+        if !self.done() {
+            // An empty submit flushes the GL backend: WebGL2 never signals
+            // the fence of an idle context, so without it the copy never
+            // completes once the run stops drawing. Polling runs map
+            // callbacks natively; WebGPU runs them between tasks.
+            gpu.queue().submit([]);
+            let _ = gpu.device().poll(wgpu::PollType::Poll);
+        }
+        self.done()
+    }
+
+    /// Blocks until the pixels arrive and returns them.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn wait(self, gpu: &Gpu) -> Result<Image, RenderError> {
+        if !self.done() {
+            gpu.device()
+                .poll(wgpu::PollType::wait_indefinitely())
+                .map_err(|err| RenderError::Readback(err.to_string()))?;
+        }
+        self.into_image()
+    }
+
+    /// Returns the RGBA8 pixels. Fails if [`PendingImage::is_ready`] has not
+    /// returned `true` yet.
+    pub fn into_image(self) -> Result<Image, RenderError> {
+        let result = self
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+            .ok_or_else(|| RenderError::Readback("the image is not ready yet".into()))?;
+        result.map_err(|err| RenderError::Readback(err.to_string()))?;
+
+        let Readback {
+            buffer,
+            padded_row,
+            width,
+            height,
+            format,
+        } = self.readback;
+        let row = width as usize * 4;
+        let mut pixels = Vec::with_capacity(row * height as usize);
         {
-            let mapped = self
-                .buffer
+            let mapped = buffer
                 .get_mapped_range(..)
                 .map_err(|err| RenderError::Readback(err.to_string()))?;
-            for chunk in mapped.chunks_exact(self.padded_row as usize) {
+            for chunk in mapped.chunks_exact(padded_row as usize) {
                 pixels.extend_from_slice(&chunk[..row]);
             }
         }
-        self.buffer.unmap();
+        buffer.unmap();
 
-        if channel_order(self.format) == Some(ChannelOrder::Bgra) {
+        if channel_order(format) == Some(ChannelOrder::Bgra) {
             for px in pixels.as_chunks_mut::<4>().0 {
                 px.swap(0, 2);
             }
         }
-        Ok(Image::from_rgba8(self.width, self.height, pixels))
+        Ok(Image::from_rgba8(width, height, pixels))
     }
 }
 

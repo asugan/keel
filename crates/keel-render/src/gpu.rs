@@ -50,7 +50,13 @@ impl Gpu {
         if let Some(display) = display {
             desc = desc.with_display_handle(display);
         }
-        let instance = wgpu::Instance::new(desc);
+        if let Some(backends) = options.backends {
+            desc.backends = backends;
+        }
+        // Browsers can expose `navigator.gpu` without a usable adapter (e.g.
+        // Chrome on Linux), so WebGPU support has to be probed first to fall
+        // back to WebGL2. Natively this is the same as `Instance::new`.
+        let instance = wgpu::util::new_instance_with_webgpu_detection(desc).await;
         let surface = instance
             .create_surface(window)
             .map_err(|err| RenderError::Surface(err.to_string()))?;

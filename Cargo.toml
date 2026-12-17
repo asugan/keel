@@ -22,4 +22,5 @@ inherits = "release"
 opt-level = "z"
 lto = true
 panic = "abort"
-strip = true
+# Keep the target_features section for wasm-bindgen; `wasm-opt` strips the rest.
+strip = "debuginfo"

@@ -19,9 +19,14 @@ cargo test
 - GPU tests run on the default adapter. Also run them on the software driver before finishing render changes: `WGPU_ADAPTER_NAME=llvmpipe cargo test -p keel-render`.
 - Check windowed behaviour with `--frames N --screenshot PATH` and read the JSON report; never leave a window open waiting for a human. `crates/keel-app/tests/window.rs` opens a real window (`harness = false`, because winit needs the main thread) and skips without a display.
 - Stay inside WebGL2 limits (`Limits::downlevel_webgl2_defaults`): no storage buffers in vertex shaders, no `first_instance`/base vertex (offset the vertex buffer slice instead), at most 2048×2048 textures unless the adapter reports more.
-- `keel-render` must also build for the web: `cargo clippy -p keel-render --target wasm32-unknown-unknown -- -D warnings`.
+- Everything except tools must also build for the web: `cargo clippy -p keel-render --target wasm32-unknown-unknown -- -D warnings` and `cargo clippy -p keel-app --target wasm32-unknown-unknown --lib --examples -- -D warnings`.
+- Check web behaviour in a real browser with `cargo run -p keel-cli -- web run --example NAME --screenshot PATH`, once with `--backend webgpu` and once with `--backend webgl2`, and read the JSON. Needs `wasm-bindgen-cli` at the version in `Cargo.lock`, Chrome and ideally `wasm-opt`.
+- Browsers cannot block: no `pollster::block_on`, `std::time::Instant` (use `web_time::Instant`) or `std::process::exit` in code that runs on wasm32. GPU readback on the web is polled (`PendingImage::is_ready`), never waited on.
+- WebGPU canvases have no sRGB format; `WindowSurface::format()` is the sRGB view format to build pipelines for, not the canvas format.
+- `Game::render` may run twice for a captured frame (WebGL2 canvases cannot be copied from), so it must only draw.
+- Watch the web build size (`keel web build` prints it) when adding dependencies to runtime crates.
 - Pinned: `wgpu` 31.0.1, `winit` 0.30. Their APIs changed a lot between versions (e.g. `Device::push_error_scope` returns a guard, `get_mapped_range` returns `Result`). Read the source under `~/.cargo/registry/src/*/wgpu-31.0.1` instead of relying on memory.
-- Prefer small crates with few dependencies; check WASM size impact before adding a dependency to a runtime crate.
+- Prefer small crates with few dependencies; check WASM size impact before adding a dependency to a runtime crate. Tool crates (`keel-cli`) are native only and may use larger dependencies.
 - Pin dependency versions; when a crate's API differs from what you remember, read its docs for the pinned version instead of guessing.
 - Code, comments, docs and commit messages are in English.
 - Never commit unless the user asks.

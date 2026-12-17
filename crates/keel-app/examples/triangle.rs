@@ -3,6 +3,7 @@
 //! ```sh
 //! cargo run -p keel-app --example triangle
 //! cargo run -p keel-app --example triangle -- --screenshot target/keel/window.png
+//! cargo run -p keel-cli -- web run --example triangle --screenshot target/keel/web.png
 //! ```
 
 use keel_app::{Color, Config, Context, Game, wgpu};
@@ -38,9 +39,5 @@ impl Game for Triangle {
 }
 
 fn main() {
-    let config = Config::new("Keel triangle").parse_args();
-    if let Err(err) = keel_app::run::<Triangle>(config) {
-        eprintln!("error: {err}");
-        std::process::exit(1);
-    }
+    keel_app::launch::<Triangle>(Config::new("Keel triangle"));
 }

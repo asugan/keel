@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{TITLE}}</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: none; }
+</style>
+</head>
+<body>
+<script type="module">
+// Built by `keel web build`. Game options come from the URL, e.g.
+// ?frames=60&backend=webgl2 (see keel_app::Config::parse_query).
+//
+// With ?KEEL_REPORT=1 (set by `keel web run`) the page sends the game's
+// report, screenshot and console output back to the keel dev server.
+const params = new URLSearchParams(location.search);
+const report = params.has("KEEL_REPORT");
+const post = (path, body) =>
+  report ? fetch(path, { method: "POST", body }).catch(() => {}) : Promise.resolve();
+
+if (report) {
+  for (const level of ["log", "info", "warn", "error"]) {
+    const original = console[level].bind(console);
+    console[level] = (...args) => {
+      original(...args);
+      post("/__keel/log", `${level}: ${args.map(String).join(" ")}`);
+    };
+  }
+  addEventListener("error", (e) => post("/__keel/log", `error: ${e.message}`));
+  addEventListener("unhandledrejection", (e) =>
+    post("/__keel/log", `error: unhandled rejection: ${e.reason}`));
+}
+
+// Milliseconds since navigation start.
+// WebGPU hides the adapter's name, so the page records vendor/architecture.
+const nav = performance.getEntriesByType("navigation")[0];
+const page = {
+  html_request_ms: nav?.requestStart ?? null,
+  html_done_ms: nav?.responseEnd ?? null,
+  script_start_ms: performance.now(),
+  gpu_warmup_ms: null,
+  webgpu_adapter: null,
+  init_start_ms: null,
+  init_done_ms: null,
+};
+
+// Headless Chrome on Linux answers requestAdapter() with null for a while
+// after it starts, which would silently fall back to WebGL2. Test runs wait
+// for the adapter first; real visitors' browsers are already warm.
+if (report && navigator.gpu && params.get("backend") !== "webgl2") {
+  const start = performance.now();
+  while (performance.now() - start < 3000) {
+    const adapter = await navigator.gpu.requestAdapter().catch(() => null);
+    if (adapter) {
+      page.webgpu_adapter = `${adapter.info?.vendor ?? ""} ${adapter.info?.architecture ?? ""}`.trim();
+      break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  page.gpu_warmup_ms = performance.now() - start;
+}
+page.init_start_ms = performance.now();
+
+// Called by keel-app when a run ends.
+window.keelReport = async (json, png) => {
+  if (png) await post("/__keel/screenshot", png);
+  await post("/__keel/report", JSON.stringify({ report: JSON.parse(json), page }));
+};
+
+try {
+  const { default: init } = await import("./game.js");
+  await init();
+  page.init_done_ms = performance.now();
+} catch (e) {
+  // A failed download or compile never reaches the game.
+  console.error(`could not start the game: ${e}`);
+  window.keelReport(JSON.stringify({ error: `could not start the game: ${e}` }));
+}
+</script>
+</body>
+</html>

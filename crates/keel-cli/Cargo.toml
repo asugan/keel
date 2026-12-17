@@ -1,0 +1,18 @@
+[package]
+name = "keel-cli"
+description = "Command-line tools for Keel games: web builds, a dev server and headless browser runs."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "keel"
+path = "src/main.rs"
+
+[dependencies]
+brotli = "9.1.6"
+flate2 = "1.1.11"
+serde_json = "1.0.149"
+
+[lints]
+workspace = true

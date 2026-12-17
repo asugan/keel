@@ -27,6 +27,12 @@ pub enum RenderError {
 impl fmt::Display for RenderError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::NoAdapter(msg) if cfg!(target_arch = "wasm32") => write!(
+                f,
+                "no GPU adapter found: {msg}. The browser offers neither WebGPU nor \
+                 WebGL2, or this build lacks the WebGL2 fallback (keel-render's \
+                 `webgl` feature)"
+            ),
             Self::NoAdapter(msg) => write!(
                 f,
                 "no GPU adapter found: {msg}. Try WGPU_BACKEND=vulkan or \

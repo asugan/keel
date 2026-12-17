@@ -1,6 +1,8 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use keel_render::wgpu;
+
 /// How [`crate::run`] opens the window and when it stops.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
@@ -22,6 +24,9 @@ pub struct Config {
     pub timeout: Option<Duration>,
     /// Print a JSON [`crate::RunReport`] line to stdout on exit.
     pub json: bool,
+    /// Restrict the GPU backends, e.g. to test the WebGL2 fallback in a
+    /// browser that has WebGPU. `None` lets wgpu choose.
+    pub backends: Option<wgpu::Backends>,
 }
 
 impl Config {
@@ -36,6 +41,7 @@ impl Config {
             screenshot: None,
             timeout: None,
             json: false,
+            backends: None,
         }
     }
 
@@ -47,10 +53,17 @@ Options:
   --no-vsync         present as fast as possible
   --timeout SECS     fail if the frames are not reached in time (default 30 with --frames)
   --json             print a JSON report line on exit (implied by --frames)
-  -h, --help         show this help";
+  --backend NAMES    GPU backends to allow, comma-separated: vulkan, metal,
+                     dx12, gl, webgpu, webgl2 (default: best available)
+  -h, --help         show this help
+
+In a browser, the same options come from the page URL without the leading
+dashes, e.g. ?frames=120&screenshot=shot.png&backend=webgl2. Upper-case query
+keys are game settings (see keel_app::setting).";
 
     /// Applies the standard Keel options from the process arguments.
     /// Exits the process with usage text on `--help` or a bad option.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn parse_args(self) -> Self {
         match self.parse_from(std::env::args().skip(1)) {
             Ok(Some(config)) => config,
@@ -102,6 +115,7 @@ Options:
                     self.timeout = Some(Duration::from_secs_f64(secs));
                 }
                 "--json" => self.json = true,
+                "--backend" => self.backends = Some(parse_backends(&value("--backend")?)?),
                 "-h" | "--help" => return Ok(None),
                 other => return Err(format!("unknown option {other:?}")),
             }
@@ -115,6 +129,69 @@ Options:
         }
         Ok(Some(self))
     }
+
+    /// Applies options from a URL query string such as
+    /// `?frames=60&no-vsync&backend=webgl2`: each `key=value` becomes
+    /// `--key value` and each bare `key` becomes `--key`. Keys starting with
+    /// an upper-case letter are game settings and are skipped.
+    pub fn parse_query(self, query: &str) -> Result<Option<Self>, String> {
+        let mut args = Vec::new();
+        for pair in query.trim_start_matches('?').split('&') {
+            if pair.is_empty() || pair.starts_with(|c: char| c.is_ascii_uppercase()) {
+                continue;
+            }
+            let (key, value) = match pair.split_once('=') {
+                Some((key, value)) => (key, Some(value)),
+                None => (pair, None),
+            };
+            args.push(format!("--{}", percent_decode(key)?));
+            args.extend(value.map(percent_decode).transpose()?);
+        }
+        self.parse_from(args)
+    }
+}
+
+/// Decodes `%XX` escapes and `+` (space) in a URL query component.
+pub(crate) fn percent_decode(s: &str) -> Result<String, String> {
+    let mut bytes = Vec::with_capacity(s.len());
+    let mut rest = s.bytes();
+    while let Some(b) = rest.next() {
+        match b {
+            b'+' => bytes.push(b' '),
+            b'%' => {
+                let hex = [rest.next(), rest.next()];
+                let byte = match hex {
+                    [Some(h), Some(l)] => std::str::from_utf8(&[h, l])
+                        .ok()
+                        .and_then(|hex| u8::from_str_radix(hex, 16).ok()),
+                    _ => None,
+                };
+                bytes.push(byte.ok_or_else(|| format!("bad %-escape in {s:?}"))?);
+            }
+            b => bytes.push(b),
+        }
+    }
+    String::from_utf8(bytes).map_err(|_| format!("{s:?} is not UTF-8"))
+}
+
+fn parse_backends(list: &str) -> Result<wgpu::Backends, String> {
+    let mut backends = wgpu::Backends::empty();
+    for name in list.split(',') {
+        backends |= match name.trim().to_ascii_lowercase().as_str() {
+            "vulkan" | "vk" => wgpu::Backends::VULKAN,
+            "metal" => wgpu::Backends::METAL,
+            "dx12" | "d3d12" => wgpu::Backends::DX12,
+            "gl" | "gles" | "opengl" | "webgl" | "webgl2" => wgpu::Backends::GL,
+            "webgpu" => wgpu::Backends::BROWSER_WEBGPU,
+            other => {
+                return Err(format!(
+                    "--backend: unknown backend {other:?} \
+                     (expected vulkan, metal, dx12, gl, webgpu or webgl2)"
+                ));
+            }
+        };
+    }
+    Ok(backends)
 }
 
 fn parse<T: std::str::FromStr>(s: &str, name: &str) -> Result<T, String> {
@@ -161,6 +238,34 @@ mod tests {
         assert_eq!((c.width, c.height), (320, 200));
         assert!(!c.vsync);
         assert_eq!(c.timeout, Some(Duration::from_millis(2500)));
+    }
+
+    #[test]
+    fn parses_backends() {
+        let c = parse_args(&["--backend", "webgl2"]).unwrap().unwrap();
+        assert_eq!(c.backends, Some(wgpu::Backends::GL));
+        let c = parse_args(&["--backend", "Vulkan, webgpu"])
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            c.backends,
+            Some(wgpu::Backends::VULKAN | wgpu::Backends::BROWSER_WEBGPU)
+        );
+        assert!(parse_args(&["--backend", "glide"]).is_err());
+    }
+
+    #[test]
+    fn parses_url_queries() {
+        let c = Config::new("t")
+            .parse_query("?frames=5&no-vsync&screenshot=out%2Fa+b.png&KEEL_SPRITES=9&&")
+            .unwrap()
+            .unwrap();
+        assert_eq!(c.frames, Some(5));
+        assert!(!c.vsync);
+        assert_eq!(c.screenshot, Some("out/a b.png".into()));
+        assert_eq!(Config::new("t").parse_query(""), Ok(Some(Config::new("t"))));
+        assert!(Config::new("t").parse_query("frames=%zz").is_err());
+        assert!(Config::new("t").parse_query("bogus=1").is_err());
     }
 
     #[test]

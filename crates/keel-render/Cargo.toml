@@ -5,6 +5,12 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+default = ["webgl"]
+# WebGL2 fallback for browsers without WebGPU. Adds wgpu-core and naga to
+# the WASM build (several hundred KB); no effect on native builds.
+webgl = ["wgpu/webgl"]
+
 [dependencies]
 bytemuck = "1.25.2"
 png = "0.18.1"

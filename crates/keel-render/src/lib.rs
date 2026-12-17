@@ -33,7 +33,6 @@ mod gpu;
 mod image;
 mod offscreen;
 mod pass;
-#[cfg(not(target_arch = "wasm32"))]
 mod readback;
 mod sprite;
 mod surface;
@@ -44,6 +43,7 @@ pub use error::RenderError;
 pub use gpu::{AdapterSummary, Gpu};
 pub use image::Image;
 pub use offscreen::OffscreenTarget;
+pub use readback::PendingImage;
 pub use sprite::{Filter, Sprite, SpriteBatch, TextureId};
 pub use surface::{FrameOutcome, SkipReason, SurfaceOptions, WindowSurface};
 

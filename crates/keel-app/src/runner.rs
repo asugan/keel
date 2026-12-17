@@ -1,14 +1,13 @@
 use std::fmt;
 use std::sync::Arc;
-use std::time::Instant;
 
 use keel_core::FixedClock;
-use keel_render::{FrameOutcome, Gpu, SkipReason, SurfaceOptions, WindowSurface};
+use keel_render::{FrameOutcome, Gpu, PendingImage, SkipReason, SurfaceOptions, WindowSurface};
+use web_time::Instant;
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
-use winit::event::{ElementState, KeyEvent, WindowEvent};
+use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
-use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
 
 use crate::{Config, Context, FrameStats, Game, RunReport};
@@ -34,6 +33,7 @@ impl std::error::Error for AppError {}
 ///
 /// With `config.json`, the report is also printed to stdout as one JSON line,
 /// including on failure. Escape closes the window.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn run<G: Game>(config: Config) -> Result<RunReport, AppError> {
     let started = Instant::now();
     let event_loop = EventLoop::new().map_err(|err| AppError {
@@ -44,12 +44,7 @@ pub fn run<G: Game>(config: Config) -> Result<RunReport, AppError> {
         report: None,
     })?;
 
-    let mut runner = Runner::<G> {
-        config,
-        started,
-        state: None,
-        error: None,
-    };
+    let mut runner = Runner::<G>::new(config, started);
     if let Err(err) = event_loop.run_app(&mut runner) {
         runner
             .error
@@ -58,14 +53,7 @@ pub fn run<G: Game>(config: Config) -> Result<RunReport, AppError> {
 
     let report = runner.report();
     if runner.config.json {
-        if let Some(report) = &report {
-            println!("{}", report.to_json());
-        } else if let Some(err) = &runner.error {
-            let mut json = String::from("{\"error\":");
-            crate::report::write_str(&mut json, err);
-            json.push('}');
-            println!("{json}");
-        }
+        println!("{}", runner.report_json());
     }
     match runner.error {
         None => Ok(report.expect("a run without errors always has a report")),
@@ -76,15 +64,46 @@ pub fn run<G: Game>(config: Config) -> Result<RunReport, AppError> {
     }
 }
 
+/// Starts `G` on a canvas appended to the page and returns immediately; the
+/// browser drives the event loop from then on.
+///
+/// When the run ends (after `config.frames`, or on an error), the JSON report
+/// is logged to the console and passed to `window.keelReport(json, png)` if
+/// the page defines it, together with the screenshot as PNG bytes when one
+/// was requested. `keel web run` uses this to collect results.
+#[cfg(target_arch = "wasm32")]
+pub fn spawn<G: Game>(config: Config) {
+    use winit::platform::web::EventLoopExtWebSys;
+
+    let started = Instant::now();
+    match EventLoop::new() {
+        Ok(event_loop) => event_loop.spawn_app(Runner::<G>::new(config, started)),
+        Err(err) => crate::web::report_error(&format!("could not start the event loop: {err}")),
+    }
+}
+
+/// The GPU, created asynchronously in the browser and picked up by the next
+/// redraw.
+#[cfg(target_arch = "wasm32")]
+type GpuSlot = std::rc::Rc<std::cell::RefCell<Option<Result<(Gpu, WindowSurface), String>>>>;
+
 struct Runner<G> {
     config: Config,
     started: Instant,
+    window: Option<Arc<Window>>,
+    #[cfg(target_arch = "wasm32")]
+    gpu_slot: GpuSlot,
     state: Option<Running<G>>,
+    /// A captured frame still being read back (browser only; natively the
+    /// readback blocks).
+    capture: Option<PendingImage>,
+    /// The screenshot as PNG, handed to the page at the end (browser only).
+    #[cfg(target_arch = "wasm32")]
+    png: Option<Vec<u8>>,
     error: Option<String>,
 }
 
 struct Running<G> {
-    window: Arc<Window>,
     gpu: Gpu,
     surface: WindowSurface,
     game: G,
@@ -92,6 +111,7 @@ struct Running<G> {
     frames: u64,
     skipped: u64,
     startup_ms: f64,
+    page_first_frame_ms: Option<f64>,
     last_frame: Option<Instant>,
     last_present: Option<Instant>,
     intervals_ms: Vec<f64>,
@@ -100,39 +120,108 @@ struct Running<G> {
 }
 
 impl<G: Game> Runner<G> {
+    fn new(config: Config, started: Instant) -> Self {
+        Self {
+            config,
+            started,
+            window: None,
+            #[cfg(target_arch = "wasm32")]
+            gpu_slot: GpuSlot::default(),
+            state: None,
+            capture: None,
+            #[cfg(target_arch = "wasm32")]
+            png: None,
+            error: None,
+        }
+    }
+
     fn fail(&mut self, event_loop: &ActiveEventLoop, message: String) {
         self.error.get_or_insert(message);
         event_loop.exit();
     }
 
-    fn start(&mut self, event_loop: &ActiveEventLoop) -> Result<(), String> {
-        let attributes = Window::default_attributes()
+    fn surface_options(&self) -> SurfaceOptions {
+        SurfaceOptions {
+            vsync: self.config.vsync,
+            backends: self.config.backends,
+        }
+    }
+
+    fn create_window(&self, event_loop: &ActiveEventLoop) -> Result<Arc<Window>, String> {
+        let mut attributes = Window::default_attributes()
             .with_title(self.config.title.clone())
-            .with_inner_size(LogicalSize::new(self.config.width, self.config.height))
             .with_resizable(self.config.frames.is_none());
-        let window = Arc::new(
-            event_loop
-                .create_window(attributes)
-                .map_err(|err| format!("could not create window: {err}"))?,
-        );
+        // In the browser an interactive run fills whatever space the page's
+        // CSS gives the canvas; automated runs use a fixed size.
+        if cfg!(not(target_arch = "wasm32")) || self.config.frames.is_some() {
+            attributes =
+                attributes.with_inner_size(LogicalSize::new(self.config.width, self.config.height));
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            use winit::platform::web::WindowAttributesExtWebSys;
+            attributes = attributes.with_append(true);
+        }
+        event_loop
+            .create_window(attributes)
+            .map(Arc::new)
+            .map_err(|err| format!("could not create window: {err}"))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn start(&mut self, event_loop: &ActiveEventLoop) -> Result<(), String> {
+        let window = self.create_window(event_loop)?;
+        self.window = Some(window.clone());
         let size = window.inner_size();
         let (gpu, surface) = pollster::block_on(Gpu::with_window(
-            window.clone(),
+            window,
             Some(Box::new(event_loop.owned_display_handle())),
             size.width,
             size.height,
-            SurfaceOptions {
-                vsync: self.config.vsync,
-            },
+            self.surface_options(),
         ))
         .map_err(|err| err.to_string())?;
+        self.begin(gpu, surface)
+    }
 
-        if self.config.screenshot.is_some() && !surface.can_capture() {
-            return Err(format!(
-                "--screenshot is not supported here: the {:?} surface cannot be copied from",
-                gpu.adapter_summary().backend
-            ));
-        }
+    /// Browsers cannot block on the GPU, so it is created in a task that
+    /// fills `gpu_slot` and asks for a redraw; [`Runner::frame`] picks it up.
+    #[cfg(target_arch = "wasm32")]
+    fn start(&mut self, event_loop: &ActiveEventLoop) -> Result<(), String> {
+        use winit::platform::web::WindowExtWebSys;
+
+        let window = self.create_window(event_loop)?;
+        self.window = Some(window.clone());
+        let canvas = window
+            .canvas()
+            .ok_or("the window has no canvas".to_string())?;
+        let size = window.inner_size();
+        let options = self.surface_options();
+        let slot = self.gpu_slot.clone();
+        wasm_bindgen_futures::spawn_local(async move {
+            let result = Gpu::with_window(
+                keel_render::wgpu::SurfaceTarget::Canvas(canvas),
+                None,
+                size.width,
+                size.height,
+                options,
+            )
+            .await
+            .map_err(|err| err.to_string());
+            *slot.borrow_mut() = Some(result);
+            window.request_redraw();
+        });
+        Ok(())
+    }
+
+    fn begin(&mut self, gpu: Gpu, mut surface: WindowSurface) -> Result<(), String> {
+        let window = self
+            .window
+            .as_ref()
+            .expect("the window exists before the GPU");
+        // The window may have been resized while the GPU was being created.
+        let size = window.inner_size();
+        surface.resize(&gpu, size.width, size.height);
 
         let game = G::new(&Context {
             gpu: &gpu,
@@ -141,7 +230,6 @@ impl<G: Game> Runner<G> {
         });
         window.request_redraw();
         self.state = Some(Running {
-            window,
             gpu,
             surface,
             game,
@@ -149,6 +237,7 @@ impl<G: Game> Runner<G> {
             frames: 0,
             skipped: 0,
             startup_ms: 0.0,
+            page_first_frame_ms: None,
             last_frame: None,
             last_present: None,
             intervals_ms: Vec::new(),
@@ -158,8 +247,24 @@ impl<G: Game> Runner<G> {
         Ok(())
     }
 
+    fn redraw(&mut self, event_loop: &ActiveEventLoop) -> Result<(), String> {
+        #[cfg(target_arch = "wasm32")]
+        if self.state.is_none() {
+            let ready = self.gpu_slot.borrow_mut().take();
+            match ready {
+                Some(Ok((gpu, surface))) => self.begin(gpu, surface)?,
+                Some(Err(err)) => return Err(err),
+                None => return Ok(()),
+            }
+        }
+        if self.capture.is_some() {
+            return self.finish_capture(event_loop);
+        }
+        self.frame(event_loop)
+    }
+
     fn frame(&mut self, event_loop: &ActiveEventLoop) -> Result<(), String> {
-        let Some(state) = self.state.as_mut() else {
+        let (Some(state), Some(window)) = (self.state.as_mut(), self.window.as_ref()) else {
             return Ok(());
         };
         let now = Instant::now();
@@ -183,7 +288,7 @@ impl<G: Game> Runner<G> {
             });
         }
         let clear = state.game.clear_color();
-        state.window.pre_present_notify();
+        window.pre_present_notify();
         let game = &mut state.game;
         let outcome = state
             .surface
@@ -211,19 +316,13 @@ impl<G: Game> Runner<G> {
                 } else {
                     state.startup_ms =
                         presented_at.duration_since(self.started).as_secs_f64() * 1000.0;
+                    state.page_first_frame_ms = page_time_ms();
                 }
                 state.last_present = Some(presented_at);
 
-                if let FrameOutcome::Captured(image) = outcome {
-                    let path = self
-                        .config
-                        .screenshot
-                        .clone()
-                        .expect("capture is only requested with a screenshot path");
-                    image
-                        .save_png(&path)
-                        .map_err(|err| format!("could not save screenshot: {err}"))?;
-                    state.screenshot = Some(path);
+                if let FrameOutcome::Captured(pending) = outcome {
+                    self.capture = Some(pending);
+                    return self.finish_capture(event_loop);
                 }
             }
         }
@@ -231,13 +330,54 @@ impl<G: Game> Runner<G> {
         if self.config.frames.is_some_and(|n| state.frames >= n) {
             event_loop.exit();
         } else {
-            state.window.request_redraw();
+            window.request_redraw();
         }
+        Ok(())
+    }
+
+    /// Saves (natively) or keeps (browser) the captured frame once its pixels
+    /// are back, then ends the run. Captures only happen on the last frame.
+    fn finish_capture(&mut self, event_loop: &ActiveEventLoop) -> Result<(), String> {
+        let (Some(state), Some(pending)) = (self.state.as_mut(), self.capture.take()) else {
+            return Ok(());
+        };
+        let path = self
+            .config
+            .screenshot
+            .clone()
+            .expect("capture is only requested with a screenshot path");
+
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            pending
+                .wait(&state.gpu)
+                .and_then(|image| image.save_png(&path))
+                .map_err(|err| format!("could not save screenshot: {err}"))?;
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            if !pending.is_ready(&state.gpu) {
+                self.capture = Some(pending);
+                if let Some(window) = &self.window {
+                    window.request_redraw();
+                }
+                return Ok(());
+            }
+            let png = pending
+                .into_image()
+                .and_then(|image| image.encode_png())
+                .map_err(|err| format!("could not capture screenshot: {err}"))?;
+            self.png = Some(png);
+        }
+
+        state.screenshot = Some(path);
+        event_loop.exit();
         Ok(())
     }
 
     fn report(&self) -> Option<RunReport> {
         let state = self.state.as_ref()?;
+        let window = self.window.as_ref()?;
         let adapter = state.gpu.adapter_summary();
         let (width, height) = state.surface.size();
         Some(RunReport {
@@ -248,11 +388,12 @@ impl<G: Game> Runner<G> {
             present_mode: format!("{:?}", state.surface.present_mode()),
             width,
             height,
-            scale_factor: state.window.scale_factor(),
+            scale_factor: window.scale_factor(),
             frames: state.frames,
             skipped: state.skipped,
             ticks: state.clock.tick(),
             startup_ms: state.startup_ms,
+            page_first_frame_ms: state.page_first_frame_ms,
             elapsed_ms: self.started.elapsed().as_secs_f64() * 1000.0,
             frame_interval: FrameStats::from_samples(&state.intervals_ms),
             frame_cpu: FrameStats::from_samples(&state.cpu_ms),
@@ -260,11 +401,40 @@ impl<G: Game> Runner<G> {
             error: self.error.clone(),
         })
     }
+
+    /// The report as one JSON line, or `{"error": ...}` if the run failed
+    /// before the window and GPU existed.
+    fn report_json(&self) -> String {
+        if let Some(report) = self.report() {
+            return report.to_json();
+        }
+        let mut json = String::from("{\"error\":");
+        crate::report::write_str(
+            &mut json,
+            self.error
+                .as_deref()
+                .unwrap_or("the run ended before it started"),
+        );
+        json.push('}');
+        json
+    }
+}
+
+/// Milliseconds since the page started loading (browser only).
+fn page_time_ms() -> Option<f64> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        web_sys::window()?.performance().map(|p| p.now())
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        None
+    }
 }
 
 impl<G: Game> ApplicationHandler for Runner<G> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if self.state.is_some() {
+        if self.window.is_some() {
             return;
         }
         if let Some(timeout) = self.config.timeout {
@@ -277,24 +447,25 @@ impl<G: Game> ApplicationHandler for Runner<G> {
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         match event {
-            WindowEvent::CloseRequested
-            | WindowEvent::KeyboardInput {
+            WindowEvent::CloseRequested => event_loop.exit(),
+            #[cfg(not(target_arch = "wasm32"))]
+            WindowEvent::KeyboardInput {
                 event:
-                    KeyEvent {
-                        logical_key: Key::Named(NamedKey::Escape),
-                        state: ElementState::Pressed,
+                    winit::event::KeyEvent {
+                        logical_key: winit::keyboard::Key::Named(winit::keyboard::NamedKey::Escape),
+                        state: winit::event::ElementState::Pressed,
                         ..
                     },
                 ..
             } => event_loop.exit(),
             WindowEvent::Resized(size) => {
-                if let Some(state) = self.state.as_mut() {
+                if let (Some(state), Some(window)) = (self.state.as_mut(), self.window.as_ref()) {
                     state.surface.resize(&state.gpu, size.width, size.height);
-                    state.window.request_redraw();
+                    window.request_redraw();
                 }
             }
             WindowEvent::RedrawRequested => {
-                if let Err(message) = self.frame(event_loop) {
+                if let Err(message) = self.redraw(event_loop) {
                     self.fail(event_loop, message);
                 }
             }
@@ -308,14 +479,25 @@ impl<G: Game> ApplicationHandler for Runner<G> {
         };
         if self.started.elapsed() >= timeout {
             let got = self.state.as_ref().map_or(0, |s| s.frames);
+            let why = if self.capture.is_some() {
+                "the screenshot never came back from the GPU"
+            } else {
+                "window hidden or minimised?"
+            };
             self.fail(
                 event_loop,
                 format!(
-                    "timed out after {:.1} s with {got}/{wanted} frames presented \
-                     (window hidden or minimised?)",
+                    "timed out after {:.1} s with {got}/{wanted} frames presented ({why})",
                     timeout.as_secs_f64()
                 ),
             );
+        }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        if self.config.json || self.error.is_some() {
+            crate::web::report(&self.report_json(), self.png.as_deref());
         }
     }
 }

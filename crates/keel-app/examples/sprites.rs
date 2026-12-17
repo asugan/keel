@@ -4,6 +4,7 @@
 //! cargo run --release -p keel-app --example sprites
 //! KEEL_SPRITES=100000 cargo run --release -p keel-app --example sprites -- --frames 600 --no-vsync
 //! cargo run -p keel-app --example sprites -- --screenshot target/keel/sprites.png
+//! cargo run -p keel-cli -- web run --example sprites --frames 600 --setting KEEL_SPRITES=100000
 //! ```
 //!
 //! Textures are generated in code, so the example needs no asset files.
@@ -96,8 +97,7 @@ fn crate_texture() -> Image {
 }
 
 fn sprite_count() -> usize {
-    std::env::var("KEEL_SPRITES")
-        .ok()
+    keel_app::setting("KEEL_SPRITES")
         .and_then(|s| s.parse().ok())
         .unwrap_or(10_000)
 }
@@ -204,9 +204,5 @@ impl Game for Sprites {
 }
 
 fn main() {
-    let config = Config::new("Keel sprites").parse_args();
-    if let Err(err) = keel_app::run::<Sprites>(config) {
-        eprintln!("error: {err}");
-        std::process::exit(1);
-    }
+    keel_app::launch::<Sprites>(Config::new("Keel sprites"));
 }

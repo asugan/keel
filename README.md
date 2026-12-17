@@ -24,9 +24,10 @@ Keel has no editor and no GUI tooling. Everything is code, plain-text data and c
 |---|---|
 | `crates/keel-core` | Platform-independent core: clock, simulation loop. No window, GPU or audio. |
 | `crates/keel-render` | wgpu rendering: instanced sprite batch and 2D camera, offscreen targets read back as PNG, window surfaces with frame capture. |
-| `crates/keel-app` | winit window, event loop and fixed-step game loop. Implement `Game`, call `run`. |
+| `crates/keel-app` | winit window or browser canvas, event loop and fixed-step game loop. Implement `Game`, call `launch`. |
+| `crates/keel-cli` | The `keel` command: web builds, a dev server and headless browser runs. |
 
-Planned crates: `keel-audio`, `keel-cli`, `keel-mcp`.
+Planned crates: `keel-audio`, `keel-mcp`.
 
 ## Running a game
 
@@ -48,8 +49,47 @@ cargo run -p keel-app --example triangle -- --frames 60 --size 480x270 --screens
 | `--no-vsync` | Present as fast as possible, for measuring frame cost. |
 | `--timeout SECS` | Fail if the frames are not reached in time (default 30 with `--frames`). |
 | `--json` | Print the report (implied by `--frames`). |
+| `--backend NAMES` | Allowed GPU backends: `vulkan`, `metal`, `dx12`, `gl`, `webgpu`, `webgl2`. |
 
 On exit the game prints one JSON line: adapter, surface format, present mode, size, frames, simulation ticks, startup time, frame interval and CPU time statistics, screenshot path and error. The exit code is non-zero on failure.
+
+A game's `main` is one line, the same for native and web:
+
+```rust
+fn main() {
+    keel_app::launch::<MyGame>(Config::new("My game"));
+}
+```
+
+Game settings such as `KEEL_SPRITES` are read with `keel_app::setting`: an environment variable natively, a URL query parameter in the browser.
+
+## Web builds
+
+The same game runs in the browser on WebGPU, falling back to WebGL2 where WebGPU is missing. One-time setup:
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.130 --locked   # must match Cargo.lock
+# optional but ~40% smaller: wasm-opt from https://github.com/WebAssembly/binaryen/releases
+```
+
+```sh
+cargo run -p keel-cli -- web build --example sprites          # → target/keel-web/sprites/
+cargo run -p keel-cli -- web serve target/keel-web/sprites    # http://127.0.0.1:8000/
+cargo run -p keel-cli -- web run --example sprites --frames 120 --screenshot target/keel/web.png
+cargo run -p keel-cli -- web run --example sprites --backend webgl2 --setting KEEL_SPRITES=100000
+```
+
+`web build` writes `index.html`, `game.js` and `game_bg.wasm` and prints their raw, gzip and brotli sizes as JSON. `web run` builds, opens the page in headless Chrome (`KEEL_CHROME` overrides the binary), and prints the game's report plus page timings: when the HTML arrived, how long the WASM took to download and compile, and when the first frame was shown. Browser console output goes to stderr. In the browser, game options come from the URL: `?frames=60&backend=webgl2`.
+
+Size of the `sprites` example (wasm-opt, brotli):
+
+| Build | WASM | Download (brotli) |
+|---|---|---|
+| WebGPU + WebGL2 fallback (default) | 2.1 MB | 705 KB |
+| WebGPU only (`--no-default-features`) | 430 KB | 181 KB |
+
+The WebGL2 fallback brings wgpu-core and naga into the build. Drop it with `--no-default-features` when every target browser has WebGPU.
 
 ## Drawing sprites
 
@@ -98,6 +138,7 @@ WGPU_ADAPTER_NAME=llvmpipe cargo test
 
 - **Rendering:** `wgpu` (WebGPU API over Vulkan, Metal, DX12, GLES; WebGPU or WebGL2 in browsers). Shaders in WGSL.
 - **Windowing and input:** `winit` 0.30 (0.31 is still in beta).
+- **Web:** `wasm-bindgen`, plus `wasm-opt` from binaryen when available.
 
 ## Open decisions
 

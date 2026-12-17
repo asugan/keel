@@ -21,6 +21,9 @@ pub struct RunReport {
     pub ticks: u64,
     /// From calling `run` to the first presented frame.
     pub startup_ms: f64,
+    /// Browser only: from the start of page navigation to the first
+    /// presented frame, including downloading and compiling the WASM.
+    pub page_first_frame_ms: Option<f64>,
     pub elapsed_ms: f64,
     /// Time between presented frames (includes waiting for vsync).
     pub frame_interval: FrameStats,
@@ -102,6 +105,13 @@ impl RunReport {
             field(&mut out, name);
             let _ = write!(out, "{value:.3}");
         }
+        field(&mut out, "page_first_frame_ms");
+        match self.page_first_frame_ms {
+            Some(ms) => {
+                let _ = write!(out, "{ms:.3}");
+            }
+            None => out.push_str("null"),
+        }
         field(&mut out, "frame_interval");
         self.frame_interval.write_json(&mut out);
         field(&mut out, "frame_cpu");
@@ -176,6 +186,7 @@ mod tests {
             skipped: 0,
             ticks: 3,
             startup_ms: 1.0,
+            page_first_frame_ms: None,
             elapsed_ms: 2.0,
             frame_interval: FrameStats::default(),
             frame_cpu: FrameStats::default(),

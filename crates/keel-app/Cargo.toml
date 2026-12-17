@@ -5,15 +5,28 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+default = ["webgl"]
+# WebGL2 fallback for browsers without WebGPU (see keel-render).
+webgl = ["keel-render/webgl"]
+
 [dependencies]
 keel-core = { path = "../keel-core" }
-keel-render = { path = "../keel-render" }
+keel-render = { path = "../keel-render", default-features = false }
+web-time = "1.1.0"
 # Default features minus the Adwaita title font: Wayland client-side
 # decorations without bundling a font renderer.
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen", "wayland-csd-adwaita-notitle"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 pollster = "1.0.3"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# Must match the wasm-bindgen CLI version exactly; `keel web build` checks.
+wasm-bindgen = "0.2.130"
+wasm-bindgen-futures = "0.4.80"
+js-sys = "0.3.107"
+web-sys = { version = "0.3.107", features = ["console", "Location", "Performance", "Window"] }
 
 [[test]]
 name = "window"
