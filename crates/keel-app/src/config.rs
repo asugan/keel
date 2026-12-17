@@ -25,6 +25,15 @@ pub struct Config {
     pub replay: Option<PathBuf>,
     /// Write the run as a replay file when it ends. Native only.
     pub record: Option<PathBuf>,
+    /// Run a scenario file headless (see [`keel_core::Scenario`]): its
+    /// input, settings and expectations, failing the run if one does not
+    /// hold. Its seed and tick rate, when it sets them; `--seed` overrides
+    /// the seed. Native only.
+    pub scenario: Option<PathBuf>,
+    /// Run a replay or scenario file side by side with this headless run
+    /// and report the first tick where the state differs, and how (see
+    /// [`keel_core::Session::compare`]). Native only.
+    pub compare: Option<PathBuf>,
     /// State fields to put in the report, by name or group (`*` for all;
     /// see [`keel_core::State::select`]). Empty for none.
     pub fields: Vec<String>,
@@ -47,6 +56,8 @@ pub struct Config {
     /// Restrict the GPU backends, e.g. to test the WebGL2 fallback in a
     /// browser that has WebGPU. `None` lets wgpu choose.
     pub backends: Option<wgpu::Backends>,
+    /// `--seed` was given, so it overrides a scenario's seed.
+    pub(crate) seed_given: bool,
 }
 
 impl Config {
@@ -61,6 +72,8 @@ impl Config {
             ticks: None,
             replay: None,
             record: None,
+            scenario: None,
+            compare: None,
             fields: Vec::new(),
             content: None,
             frames: None,
@@ -68,6 +81,7 @@ impl Config {
             timeout: None,
             json: false,
             backends: None,
+            seed_given: false,
         }
     }
 
@@ -79,6 +93,10 @@ Options:
   --replay PATH      play a replay file back headless (add --frames N or
                      --screenshot to watch it in a window, --ticks N to
                      stop early or run on past its end)
+  --scenario PATH    run a scenario file headless and check its expectations
+                     (--seed N overrides its seed)
+  --compare PATH     run a replay or scenario file alongside a headless run
+                     and report the first tick and fields that differ
   --fields LIST      report these state fields at the end, comma-separated
                      names or groups (e.g. player,score; * for all)
   --frames N         exit after N presented frames
@@ -93,14 +111,16 @@ Options:
   -h, --help         show this help
 
 In a browser, the same options come from the page URL without the leading
-dashes, e.g. ?frames=120&screenshot=shot.png&backend=webgl2 (except --record
-and --replay). Upper-case query keys are game settings (see
+dashes, e.g. ?frames=120&screenshot=shot.png&backend=webgl2 (except the
+options that take files: --record, --replay, --scenario and --compare). Upper-case query keys are game settings (see
 keel_app::setting).";
 
-    /// Whether the run is simulation only, without a window: `--ticks`, or
-    /// `--replay` without `--frames`.
+    /// Whether the run is simulation only, without a window: `--ticks`,
+    /// `--scenario`, or `--replay` without `--frames`.
     pub fn is_headless(&self) -> bool {
-        self.ticks.is_some() || (self.replay.is_some() && self.frames.is_none())
+        self.ticks.is_some()
+            || self.scenario.is_some()
+            || (self.replay.is_some() && self.frames.is_none())
     }
 
     /// Applies the standard Keel options from the process arguments.
@@ -161,6 +181,8 @@ keel_app::setting).";
                     }
                 }
                 "--replay" => self.replay = Some(value("--replay")?.into()),
+                "--scenario" => self.scenario = Some(value("--scenario")?.into()),
+                "--compare" => self.compare = Some(value("--compare")?.into()),
                 "--screenshot" => self.screenshot = Some(value("--screenshot")?.into()),
                 "--size" => {
                     let v = value("--size")?;
@@ -190,7 +212,36 @@ keel_app::setting).";
         if seed_given && self.replay.is_some() {
             return Err("--seed cannot be combined with --replay: the replay sets the seed".into());
         }
+        self.seed_given = seed_given;
         let watching = self.frames.is_some() || self.screenshot.is_some();
+        if self.scenario.is_some() {
+            if self.replay.is_some() {
+                return Err("--scenario and --replay both supply the input; use one".into());
+            }
+            if self.ticks.is_some() {
+                return Err(
+                    "--scenario sets its own length; change its \"ticks\" line instead of \
+                     passing --ticks"
+                        .into(),
+                );
+            }
+            if watching {
+                return Err(
+                    "--scenario runs headless; to watch one, add --record PATH and \
+                            then run --replay PATH --frames N"
+                        .into(),
+                );
+            }
+            self.json = true;
+            return Ok(Some(self));
+        }
+        if self.compare.is_some() && (watching || (self.ticks.is_none() && self.replay.is_none())) {
+            return Err(
+                "--compare needs a headless run: --ticks N, --replay PATH or --scenario PATH, \
+                 without --frames or --screenshot"
+                    .into(),
+            );
+        }
         if self.replay.is_some() && self.ticks.is_none() && !watching {
             self.json = true;
             return Ok(Some(self));
@@ -232,11 +283,14 @@ keel_app::setting).";
             args.extend(value.map(percent_decode).transpose()?);
         }
         let config = self.parse_from(args)?;
-        if config
-            .as_ref()
-            .is_some_and(|c| c.record.is_some() || c.replay.is_some())
-        {
-            return Err("record and replay need files; they do not work in a browser yet".into());
+        if config.as_ref().is_some_and(|c| {
+            c.record.is_some() || c.replay.is_some() || c.scenario.is_some() || c.compare.is_some()
+        }) {
+            return Err(
+                "record, replay, scenario and compare need files; they do not work in a \
+                 browser yet"
+                    .into(),
+            );
         }
         Ok(config)
     }
@@ -395,6 +449,43 @@ mod tests {
         assert!(parse_args(&["--seed", "1", "--replay", "a"]).is_err());
         assert!(Config::new("t").parse_query("replay=a").is_err());
         assert!(Config::new("t").parse_query("record=a").is_err());
+    }
+
+    #[test]
+    fn scenarios_run_headless() {
+        let c = parse_args(&["--scenario", "walk.scenario", "--seed", "3"])
+            .unwrap()
+            .unwrap();
+        assert_eq!(c.scenario, Some("walk.scenario".into()));
+        assert!(c.is_headless() && c.json && c.seed_given);
+        assert_eq!((c.seed, c.frames, c.timeout), (3, None, None));
+        let c = parse_args(&["--scenario", "a", "--record", "b", "--compare", "c"])
+            .unwrap()
+            .unwrap();
+        assert!(!c.seed_given);
+        assert_eq!(c.compare, Some("c".into()));
+
+        let err = |args: &[&str]| parse_args(args).unwrap_err();
+        assert!(err(&["--scenario", "a", "--replay", "b"]).contains("use one"));
+        assert!(err(&["--scenario", "a", "--ticks", "5"]).contains("\"ticks\" line"));
+        assert!(err(&["--scenario", "a", "--frames", "5"]).contains("runs headless"));
+        assert!(err(&["--scenario", "a", "--screenshot", "a.png"]).contains("runs headless"));
+        assert!(Config::new("t").parse_query("scenario=a").is_err());
+    }
+
+    #[test]
+    fn compare_needs_a_headless_run() {
+        for args in [
+            &["--ticks", "5", "--compare", "a"][..],
+            &["--replay", "b", "--compare", "a"],
+        ] {
+            let c = parse_args(args).unwrap().unwrap();
+            assert!(c.is_headless());
+            assert_eq!(c.compare, Some("a".into()));
+        }
+        assert!(parse_args(&["--compare", "a"]).is_err());
+        assert!(parse_args(&["--replay", "b", "--frames", "5", "--compare", "a"]).is_err());
+        assert!(Config::new("t").parse_query("ticks=5&compare=a").is_err());
     }
 
     #[test]

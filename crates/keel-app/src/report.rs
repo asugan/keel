@@ -1,7 +1,7 @@
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
-use keel_core::{Checkpoint, State, Value};
+use keel_core::{Checkpoint, Difference, State, Value};
 
 /// Summary of a run, printed as one JSON line for agents and CI.
 #[derive(Debug, Clone, PartialEq)]
@@ -193,7 +193,35 @@ pub struct TickReport {
     pub replay: Option<PathBuf>,
     /// The replay file written at the end, if one was.
     pub record: Option<PathBuf>,
+    /// The scenario played and its expectations (`--scenario`).
+    pub scenario: Option<ScenarioReport>,
+    /// The run compared against and the first difference (`--compare`).
+    pub compare: Option<CompareReport>,
     pub error: Option<String>,
+}
+
+/// The expectations of a scenario run. In JSON:
+/// `{"path":…,"expects":6,"passed":5,"failed_at":60,"failures":["line 12: …"]}`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ScenarioReport {
+    pub path: PathBuf,
+    /// Expectations in the scenario.
+    pub expects: u64,
+    /// Expectations checked at all their ticks that held.
+    pub passed: u64,
+    /// The first tick an expectation failed at.
+    pub failed_at: Option<u64>,
+    /// Each expectation that failed, earliest first: line, tick and value.
+    pub failures: Vec<String>,
+}
+
+/// A `--compare` result. In JSON: `{"path":…,"first_difference":null}` or
+/// `{"path":…,"first_difference":{"tick":41,"changes":["box.x: 82 -> 80"]}}`,
+/// each change going from the compared file to this run.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CompareReport {
+    pub path: PathBuf,
+    pub difference: Option<Difference>,
 }
 
 impl TickReport {
@@ -234,6 +262,40 @@ impl TickReport {
         ] {
             let _ = write!(out, ",\"{name}\":");
             write_opt(&mut out, value.as_deref());
+        }
+        // Only present when used, to keep plain reports short.
+        if let Some(scenario) = &self.scenario {
+            out.push_str(",\"scenario\":{\"path\":");
+            write_str(&mut out, &scenario.path.to_string_lossy());
+            let _ = write!(
+                out,
+                ",\"expects\":{},\"passed\":{},\"failed_at\":",
+                scenario.expects, scenario.passed
+            );
+            match scenario.failed_at {
+                Some(tick) => {
+                    let _ = write!(out, "{tick}");
+                }
+                None => out.push_str("null"),
+            }
+            out.push_str(",\"failures\":");
+            write_strs(&mut out, scenario.failures.iter().map(String::as_str));
+            out.push('}');
+        }
+        if let Some(compare) = &self.compare {
+            out.push_str(",\"compare\":{\"path\":");
+            write_str(&mut out, &compare.path.to_string_lossy());
+            out.push_str(",\"first_difference\":");
+            match &compare.difference {
+                Some(d) => {
+                    let _ = write!(out, "{{\"tick\":{},\"changes\":", d.tick);
+                    let changes: Vec<String> = d.changes.iter().map(ToString::to_string).collect();
+                    write_strs(&mut out, changes.iter().map(String::as_str));
+                    out.push('}');
+                }
+                None => out.push_str("null"),
+            }
+            out.push('}');
         }
         out.push_str(",\"error\":");
         write_opt(&mut out, self.error.as_deref());
@@ -301,6 +363,18 @@ fn write_checks(
         }
     }
     out.push('}');
+}
+
+/// Writes a JSON array of strings.
+fn write_strs<'a>(out: &mut String, items: impl Iterator<Item = &'a str>) {
+    out.push('[');
+    for (i, item) in items.enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        write_str(out, item);
+    }
+    out.push(']');
 }
 
 /// Writes a JSON string literal, or `null`.
@@ -455,11 +529,50 @@ mod tests {
             state: None,
             replay: None,
             record: Some("out/run.replay".into()),
+            scenario: None,
+            compare: None,
             error: None,
         };
         assert_eq!(
             report.to_json(),
             r#"{"seed":42,"tick_hz":60,"content":"rev-1","settings":{"A":"1","B":"x\"y"},"ticks":600,"inputs":4,"sim_seconds":10.000,"elapsed_ms":1.500,"checkpoint":null,"checks":0,"diverged_at":60,"state":null,"replay":null,"record":"out/run.replay","error":null}"#
+        );
+        let report = TickReport {
+            scenario: Some(ScenarioReport {
+                path: "walk.scenario".into(),
+                expects: 3,
+                passed: 2,
+                failed_at: Some(60),
+                failures: vec!["line 9: expected x = \"a\" at tick 60, got \"b\"".into()],
+            }),
+            compare: Some(CompareReport {
+                path: "walk.replay".into(),
+                difference: Some(Difference {
+                    tick: 41,
+                    changes: vec![keel_core::Change {
+                        name: "x".into(),
+                        before: Some(Value::Int(82)),
+                        after: Some(Value::Int(80)),
+                    }],
+                }),
+            }),
+            ..report
+        };
+        assert!(report.to_json().ends_with(
+            r#""record":"out/run.replay","scenario":{"path":"walk.scenario","expects":3,"passed":2,"failed_at":60,"failures":["line 9: expected x = \"a\" at tick 60, got \"b\""]},"compare":{"path":"walk.replay","first_difference":{"tick":41,"changes":["x: 82 -> 80"]}},"error":null}"#
+        ));
+        let report = TickReport {
+            compare: Some(CompareReport {
+                path: "a".into(),
+                difference: None,
+            }),
+            scenario: None,
+            ..report
+        };
+        assert!(
+            report
+                .to_json()
+                .ends_with(r#","compare":{"path":"a","first_difference":null},"error":null}"#)
         );
     }
 }

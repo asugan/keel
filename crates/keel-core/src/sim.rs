@@ -6,8 +6,8 @@ use std::str::FromStr;
 use crate::error::name_list;
 use crate::input::{Action, ActionRef, Actions, Edge, Input, InputState};
 use crate::replay::{RecordedInput, Replay};
-use crate::state::{Checkpoint, Divergence, Inspector, State, StateHasher};
-use crate::{Rng, SimError};
+use crate::state::{Change, Checkpoint, Difference, Divergence, Inspector, State, StateHasher};
+use crate::{Rng, SimError, Value};
 
 /// Everything besides input that decides how a simulation runs. Recording
 /// this with the input is enough to replay a run.
@@ -404,6 +404,95 @@ impl<S: Simulation> Session<S> {
     /// Replay checkpoints reached and matched so far.
     pub fn checkpoints_matched(&self) -> u64 {
         self.matched
+    }
+
+    /// How this session's state differs from `baseline`'s, or `None` if
+    /// they are at the same tick with the same checkpoint hash. The changes
+    /// go from `baseline` to `self` (see [`Difference::changes`]).
+    pub fn difference(&self, baseline: &Session<S>) -> Option<Difference> {
+        if self.tick == baseline.tick && self.checkpoint().hash == baseline.checkpoint().hash {
+            return None;
+        }
+        let mut changes = Vec::new();
+        let mut differs = |name: &str, before: Value, after: Value| {
+            if before != after {
+                changes.push(Change {
+                    name: name.into(),
+                    before: Some(before),
+                    after: Some(after),
+                });
+            }
+        };
+        differs("@tick", baseline.tick.into(), self.tick.into());
+        differs(
+            "@held",
+            baseline.held_names().into(),
+            self.held_names().into(),
+        );
+        differs("@rng", baseline.rng.state().into(), self.rng.state().into());
+        changes.extend(baseline.state().diff(&self.state()));
+        Some(Difference {
+            tick: self.tick,
+            changes,
+        })
+    }
+
+    /// Steps this session and `baseline` side by side, from the same tick,
+    /// until their state differs or `until` ticks have run, and returns the
+    /// first [`Difference`]. Compares checkpoint hashes at every tick, so
+    /// it costs a checkpoint per tick for each session.
+    ///
+    /// ```
+    /// use keel_core::{Edge, Inspector, Session, SimConfig, Simulation, Setup, Tick};
+    ///
+    /// #[derive(Clone)]
+    /// struct Walker { x: i32 }
+    ///
+    /// impl Simulation for Walker {
+    ///     const ACTIONS: &'static [&'static str] = &["right"];
+    ///     fn new(_: &mut Setup<'_>) -> Self { Walker { x: 0 } }
+    ///     fn step(&mut self, tick: &mut Tick<'_>) {
+    ///         self.x += i32::from(tick.input.held("right"));
+    ///     }
+    ///     fn inspect(&self, s: &mut Inspector<'_>) { s.field("x", self.x); }
+    /// }
+    ///
+    /// let mut baseline = Session::<Walker>::new(SimConfig::new(0)).unwrap();
+    /// let mut edited = baseline.clone();
+    /// baseline.schedule(0, "right", Edge::Press).unwrap();
+    /// baseline.schedule(30, "right", Edge::Release).unwrap();
+    /// edited.schedule(0, "right", Edge::Press).unwrap();
+    /// edited.schedule(20, "right", Edge::Release).unwrap();
+    ///
+    /// let difference = edited.compare(&mut baseline, 60).unwrap();
+    /// assert_eq!(
+    ///     difference.to_string(),
+    ///     "state first differs at tick 21 (tick 20 ran differently): \
+    ///      @held: \"right\" -> \"\", x: 21 -> 20"
+    /// );
+    /// ```
+    pub fn compare(&mut self, baseline: &mut Session<S>, until: u64) -> Option<Difference> {
+        loop {
+            if let Some(difference) = self.difference(baseline) {
+                return Some(difference);
+            }
+            if self.tick >= until {
+                return None;
+            }
+            self.step();
+            baseline.step();
+        }
+    }
+
+    /// The actions held during the last tick, space-separated.
+    fn held_names(&self) -> String {
+        let held = self.input.held_bits();
+        self.actions
+            .iter()
+            .filter(|a| held & (1 << a.index()) != 0)
+            .map(|a| self.actions.name(a))
+            .collect::<Vec<_>>()
+            .join(" ")
     }
 
     /// Takes a checkpoint now if one is due or expected.

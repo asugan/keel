@@ -9,6 +9,8 @@
 //! cargo run -p keel-app --example mover -- --record target/keel/mover.replay
 //! cargo run -p keel-app --example mover -- --replay target/keel/mover.replay
 //! cargo run -p keel-app --example mover -- --replay target/keel/mover.replay --frames 600
+//! # Check behaviour with a scenario (input plus expectations on fields):
+//! cargo run -p keel-app --example mover -- --scenario crates/keel-app/examples/mover.scenario
 //! ```
 //!
 //! The simulation knows only the actions `left`, `right`, `up` and `down`;

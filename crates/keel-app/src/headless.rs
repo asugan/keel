@@ -3,10 +3,12 @@
 
 use std::path::Path;
 
-use keel_core::{Replay, Session, SimConfig, Simulation, State};
+use keel_core::{Expectations, Replay, Session, SimConfig, Simulation, State};
+#[cfg(not(target_arch = "wasm32"))]
+use keel_core::{Scenario, SimError};
 use web_time::Instant;
 
-use crate::{Config, TickReport};
+use crate::{CompareReport, Config, ScenarioReport, TickReport};
 
 /// The simulation config for a run: seed and tick rate from `config`, its
 /// content revision, plus each setting `S` declares that is set
@@ -25,28 +27,112 @@ pub fn sim_config<S: Simulation>(config: &Config) -> SimConfig {
     sim
 }
 
-/// The session a run starts with, and the replay's length when there is
-/// one: played back from `config.replay` (whose content revision must
-/// match `config.content`), otherwise new from [`sim_config`].
-pub(crate) fn start_session<S: Simulation>(
-    config: &Config,
-) -> Result<(Session<S>, Option<u64>), String> {
-    let Some(path) = &config.replay else {
-        let session = Session::new(sim_config::<S>(config))
-            .map_err(|err| format!("simulation setup failed: {err}"))?;
-        return Ok((session, None));
+/// What a run starts from.
+pub(crate) struct Start<S> {
+    pub session: Session<S>,
+    /// How long the replay or scenario lasts, if the run plays one.
+    pub length: Option<u64>,
+    /// The scenario's expectations, if the run plays one.
+    pub expectations: Option<Expectations>,
+}
+
+/// The session a run starts with: from `config.scenario` or
+/// `config.replay` (whose content revision must match `config.content`),
+/// otherwise new from [`sim_config`].
+pub(crate) fn start_session<S: Simulation>(config: &Config) -> Result<Start<S>, String> {
+    // Browsers have no files (`Config::parse_query` refuses the option):
+    // leave scenarios out of the web build.
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(path) = &config.scenario {
+        return start_scenario(path, &read(path, "scenario")?, config, config.seed_given);
+    }
+    if let Some(path) = &config.replay {
+        return start_replay(path, &read(path, "replay")?, config);
+    }
+    let session = Session::new(sim_config::<S>(config))
+        .map_err(|err| format!("simulation setup failed: {err}"))?;
+    Ok(Start {
+        session,
+        length: None,
+        expectations: None,
+    })
+}
+
+/// The baseline of `--compare`, if it is set. Never in a browser.
+fn start_compare<S: Simulation>(config: &Config) -> Result<Option<Session<S>>, String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(path) = &config.compare {
+        return start_baseline(path, config).map(Some);
+    }
+    let _ = config;
+    Ok(None)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+/// The run `--compare` checks against: a replay or a scenario, told apart
+/// by their first line. `--seed` does not override its seed.
+fn start_baseline<S: Simulation>(path: &Path, config: &Config) -> Result<Session<S>, String> {
+    let text = read(path, "--compare file")?;
+    let first = text
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty() && !l.starts_with('#'));
+    let start = if first.is_some_and(|l| l.starts_with("keel-scenario")) {
+        start_scenario(path, &text, config, false)
+    } else {
+        start_replay(path, &text, config)
     };
+    start
+        .map(|start| start.session)
+        .map_err(|err| format!("--compare: {err}"))
+}
+
+fn read(path: &Path, what: &str) -> Result<String, String> {
+    std::fs::read_to_string(path)
+        .map_err(|err| format!("could not read {what} {}: {err}", path.display()))
+}
+
+fn start_replay<S: Simulation>(
+    path: &Path,
+    text: &str,
+    config: &Config,
+) -> Result<Start<S>, String> {
     let shown = path.display();
-    let text = std::fs::read_to_string(path)
-        .map_err(|err| format!("could not read replay {shown}: {err}"))?;
     let replay: Replay = text
         .parse()
         .map_err(|err| format!("replay {shown}: {err}"))?;
     replay
         .check_content(config.content.as_deref())
         .and_then(|()| Session::from_replay(&replay))
-        .map(|session| (session, Some(replay.ticks)))
+        .map(|session| Start {
+            session,
+            length: Some(replay.ticks),
+            expectations: None,
+        })
         .map_err(|err| format!("replay {shown}: {err}"))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn start_scenario<S: Simulation>(
+    path: &Path,
+    text: &str,
+    config: &Config,
+    override_seed: bool,
+) -> Result<Start<S>, String> {
+    let shown = path.display();
+    let fail = |err: SimError| format!("scenario {shown}: {err}");
+    let mut scenario: Scenario = text.parse().map_err(fail)?;
+    if override_seed {
+        scenario.seed = Some(config.seed);
+    }
+    let (session, expectations) = scenario
+        .start::<S>(&sim_config::<S>(config))
+        .map_err(fail)?;
+    Ok(Start {
+        session,
+        length: Some(scenario.ticks),
+        expectations: Some(expectations),
+    })
 }
 
 /// Writes the session so far as a replay file, creating missing parent
@@ -69,6 +155,13 @@ pub(crate) fn finish<S: Simulation>(
     config: &Config,
 ) -> (Option<State>, Option<String>) {
     let mut error = session.divergence().map(|divergence| {
+        if let Some(path) = &config.scenario {
+            return format!(
+                "scenario {}: {divergence}. If the change is intended, update or delete \
+                 the scenario's check lines",
+                path.display()
+            );
+        }
         let path = config
             .replay
             .as_ref()
@@ -93,12 +186,17 @@ pub(crate) fn finish<S: Simulation>(
 }
 
 /// Runs `S` as fast as possible, with no window or GPU, and reports: exactly
-/// `config.ticks` ticks without input, or a replay file played back
-/// (`config.replay`, for its length unless `config.ticks` is set). With
-/// `config.record` the run is saved as a replay file at the end.
+/// `config.ticks` ticks without input, a replay file played back
+/// (`config.replay`, for its length unless `config.ticks` is set) or a
+/// scenario file with its expectations checked (`config.scenario`). With
+/// `config.compare` a replay or scenario runs alongside and the report
+/// names the first tick where their states differ. With `config.record`
+/// the run is saved as a replay file at the end.
 ///
-/// Fails (in [`TickReport::error`]) if the simulation or replay cannot be
-/// set up, `config.timeout` passes first or the replay cannot be written.
+/// Fails (in [`TickReport::error`]) if the simulation, replay or scenario
+/// cannot be set up, an expectation does not hold, a replay checkpoint does
+/// not match, `config.timeout` passes first or the replay cannot be
+/// written. A difference found by `config.compare` is not a failure.
 ///
 /// With `config.json` the report is also printed to stdout as one JSON line
 /// (in a browser: logged and passed to `window.keelReport`).
@@ -119,14 +217,42 @@ pub fn run_ticks<S: Simulation>(config: &Config) -> TickReport {
         state: None,
         replay: config.replay.clone(),
         record: None,
+        scenario: None,
+        compare: None,
         error: None,
     };
-    match start_session::<S>(config) {
+    let start =
+        start_session::<S>(config).and_then(|start| Ok((start, start_compare::<S>(config)?)));
+    match start {
         Err(err) => report.error = Some(err),
-        Ok((mut session, replay_ticks)) => {
-            let wanted = config.ticks.or(replay_ticks).unwrap_or(0);
+        Ok((start, mut baseline)) => {
+            let Start {
+                mut session,
+                length,
+                mut expectations,
+            } = start;
+            let mut difference = baseline.as_ref().and_then(|b| session.difference(b));
+            let wanted = config.ticks.or(length).unwrap_or(0);
+            let scenario_path = || {
+                config
+                    .scenario
+                    .as_ref()
+                    .map_or_else(String::new, |p| p.display().to_string())
+            };
             while session.tick() < wanted {
                 session.step();
+                if let Some(expectations) = &mut expectations
+                    && let Err(err) = expectations.check(&session)
+                {
+                    report.error = Some(format!("scenario {}: {err}", scenario_path()));
+                    break;
+                }
+                if difference.is_none()
+                    && let Some(baseline) = &mut baseline
+                {
+                    baseline.step();
+                    difference = session.difference(baseline);
+                }
                 if config.timeout.is_some_and(|t| started.elapsed() >= t) {
                     report.error = Some(format!(
                         "timed out after {:.1} s with {}/{wanted} ticks run",
@@ -135,6 +261,30 @@ pub fn run_ticks<S: Simulation>(config: &Config) -> TickReport {
                     ));
                     break;
                 }
+            }
+            if let (Some(expectations), Some(path)) = (&expectations, &config.scenario) {
+                if let Err(err) = expectations.result() {
+                    report
+                        .error
+                        .get_or_insert(format!("scenario {}: {err}", path.display()));
+                }
+                report.scenario = Some(ScenarioReport {
+                    path: path.clone(),
+                    expects: expectations.len() as u64,
+                    passed: expectations.passed() as u64,
+                    failed_at: expectations.failed_at(),
+                    failures: expectations
+                        .failures()
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect(),
+                });
+            }
+            if let Some(path) = &config.compare {
+                report.compare = Some(CompareReport {
+                    path: path.clone(),
+                    difference,
+                });
             }
             let (state, error) = finish(&session, config);
             if let Some(err) = error {

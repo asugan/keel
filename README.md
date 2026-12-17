@@ -23,7 +23,7 @@ Keel is designed for agents that **build games**, not for running a language mod
 | Fewer tokens | Return a short answer first. Make detailed logs and images available when the agent needs them. Count retries and failed attempts, too. |
 | Fast games | Keep the simulation independent of the GPU, batch sprites and measure frame times and web download sizes. |
 
-**Early development.** Keel starts with 2D rendering. The runtime, native and browser examples, offscreen rendering and capture tools work today. So do headless simulation ticks, tick-indexed input, plain-text input replays, named state fields and state checkpoints. Next in [reproducible gameplay](docs/roadmap.md#phase-2--agent-driven-gameplay): scenario tests. A high-level game API and MCP integration are not available yet.
+**Early development.** Keel starts with 2D rendering. The runtime, native and browser examples, offscreen rendering and capture tools work today. So do headless simulation ticks, tick-indexed input, plain-text input replays, named state fields, state checkpoints and scenario tests that report the first failing tick. Next in [reproducible gameplay](docs/roadmap.md#phase-2--agent-driven-gameplay): standard diagnostics and error codes. A high-level game API and MCP integration are not available yet.
 
 ## Quickstart
 
@@ -69,6 +69,8 @@ cargo test -p keel-render --test sprites
 | `--seed N` | Seed the simulation's generator. Defaults to 0. |
 | `--record PATH` | Write the run's seed, tick rate, settings, content revision, input and state checkpoints to a replay file when it ends, windowed or headless. |
 | `--replay PATH` | Play a replay file back headless and check its checkpoints. Add `--frames N` or `--screenshot` to watch it in a window, or `--ticks N` to stop early or continue past the end. Cannot be combined with `--seed`. |
+| `--scenario PATH` | Run a scenario file headless and check its expectations. Exits with status 1 if one fails. `--seed N` overrides the scenario's seed. Cannot be combined with `--replay`, `--ticks` or `--frames`. |
+| `--compare PATH` | Run a replay or scenario file alongside a headless run (`--ticks`, `--replay` or `--scenario`) and report the first tick where the state differs, with the changed fields. A difference is reported, not an error. |
 | `--fields LIST` | Report these state fields after the last tick: comma-separated names or groups, `*` for all. |
 | `--frames N` | Exit after N presented frames and keep the window size fixed. This is not a simulation tick count. |
 | `--screenshot PATH` | Save the final frame as a PNG. Defaults to 60 frames if no count is given. |
@@ -211,6 +213,50 @@ error: replay mover.replay: state diverged from the replay at checkpoint 120: on
 
 The run still goes to the end and exits with status 1. Its report has `"checks":2,"diverged_at":120`. In tests, `session.replay()` captures a run and `replay.run::<Mover>()?` plays it back. A mismatch returns `SimError::Diverged`. Use `replay.without_checkpoints()` to play an edited input anyway. Playback gives bit-identical state on the same build and target ([example](crates/keel-core/tests/replay.rs)). Settings come from the replay, not the environment. Set `Config::content` to the revision of your game data. Keel refuses to play a replay recorded with another revision. Browsers cannot read or write replay files yet.
 
+### Scenarios
+
+A [`Scenario`](crates/keel-core/src/scenario.rs) is a replay you write by hand plus `expect` lines that check state fields. Seed, tick rate and length are optional: without them, the seed comes from `--seed` (default 0), the tick rate from the game and the length from the last tick a line names ([example](crates/keel-app/examples/mover.scenario)):
+
+```text
+keel-scenario 1
+seed 7
+ticks 120
+0 +right
+60 -right +down
+90 -down
+expect 60 box.x > 240
+expect 60..=end box.x = 250 within 5
+expect 0..=end box.y >= 8
+expect end speed = 90
+```
+
+An expectation reads a field after that many ticks, before that tick's input, like a checkpoint. `TICKS` is a tick, `end`, or a range checked at every tick (`A..B` excludes `B`, `A..=B` includes it). Operators are `=`, `!=`, `<`, `<=`, `>` and `>=`. Values are numbers, `true`, `false` or `"strings"`. Numbers are read at the field's precision, and `within T` allows a difference of up to `T`.
+
+```sh
+cargo run -q -p keel-app --example mover -- --scenario crates/keel-app/examples/mover.scenario
+# Try it across seeds or with other balance values:
+cargo run -q -p keel-app --example mover -- --scenario crates/keel-app/examples/mover.scenario --seed 3
+KEEL_SPEED=60 cargo run -q -p keel-app --example mover -- --scenario crates/keel-app/examples/mover.scenario
+```
+
+The report gains `"scenario":{"path":…,"expects":4,"passed":4,"failed_at":null,"failures":[]}`. A failure names the line, the first failing tick and the value there, and the run exits with status 1. After moving the release of `right` from tick 60 to tick 40 in `edited.scenario`:
+
+```text
+error: scenario edited.scenario: line 7: expected box.x > 240 at tick 60, got 220.24231 (1 more failed expectation)
+```
+
+`--compare` finds where that change starts. It runs the original alongside and stops at the first tick with a different checkpoint. It lists what changed from the compared run to this one: held actions (`@held`), the generator (`@rng`) and fields:
+
+```sh
+cargo run -q -p keel-app --example mover -- --scenario edited.scenario --compare walk.scenario
+```
+
+```json
+"compare":{"path":"walk.scenario","first_difference":{"tick":41,"changes":["@held: \"right\" -> \"down\"","box.x: 221.6027 -> 220.1027","box.y: 89.94431 -> 91.44431"]}}
+```
+
+In tests, `scenario.run::<Mover>()?` plays a scenario and returns `SimError::ExpectFailed` with the same message. Build scenarios in code with `Scenario::new(ticks).press(0, "right").expect(60, "box.x > 240")`, or read them with `include_str!(…).parse()`. `session.compare(&mut baseline, ticks)` gives the first [`Difference`](crates/keel-core/src/state.rs) between two sessions ([example](crates/keel-core/tests/scenario.rs)). `--scenario` runs headless only. To watch one, add `--record PATH`, then run `--replay PATH --frames N`.
+
 <details>
 <summary><strong>Sprite batching example</strong></summary>
 
@@ -268,7 +314,7 @@ Start with the [roadmap](docs/roadmap.md) for priorities and the [contribution g
 
 | Crate | Where to work |
 | --- | --- |
-| [`keel-core`](crates/keel-core) | Simulation interface, headless sessions, input actions, state fields and checkpoints, replays, seeded RNG and fixed-step clock. No window, GPU, audio device or OS dependency. |
+| [`keel-core`](crates/keel-core) | Simulation interface, headless sessions, input actions, state fields and checkpoints, replays, scenarios, seeded RNG and fixed-step clock. No window, GPU, audio device or OS dependency. |
 | [`keel-render`](crates/keel-render) | `wgpu` rendering, WGSL shaders, cameras, sprite batching and PNG readback. |
 | [`keel-app`](crates/keel-app) | `winit` window, browser canvas, game loop and run reports. |
 | [`keel-cli`](crates/keel-cli) | Web builds, local server and headless Chrome automation. |

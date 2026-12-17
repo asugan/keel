@@ -442,6 +442,42 @@ impl fmt::Display for Divergence {
     }
 }
 
+/// Where two sessions first differ (see [`crate::Session::compare`]): the
+/// first tick boundary with different state, and what differs there.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Difference {
+    /// Ticks run: the state after tick `tick - 1` differs.
+    pub tick: u64,
+    /// From the baseline to this run: `@held` (the held actions) and
+    /// `@rng` (the generator's state) if they differ, then the fields in
+    /// registration order.
+    pub changes: Vec<Change>,
+}
+
+/// `state first differs at tick 91 (tick 90 ran differently): box.x: 205 ->
+/// 199.5, …`, at most 8 changes.
+impl fmt::Display for Difference {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        const MAX: usize = 8;
+        match self.tick {
+            0 => f.write_str("state differs before the first tick (setup or settings)")?,
+            t => write!(
+                f,
+                "state first differs at tick {t} (tick {} ran differently)",
+                t - 1
+            )?,
+        }
+        for (i, change) in self.changes.iter().take(MAX).enumerate() {
+            f.write_str(if i == 0 { ": " } else { ", " })?;
+            change.fmt(f)?;
+        }
+        if self.changes.len() > MAX {
+            write!(f, ", … ({} more)", self.changes.len() - MAX)?;
+        }
+        Ok(())
+    }
+}
+
 /// The registered fields of a simulation, in registration order, e.g. to
 /// assert on in tests or to report. Displays as `name=value` lines.
 #[derive(Debug, Clone, Default, PartialEq)]

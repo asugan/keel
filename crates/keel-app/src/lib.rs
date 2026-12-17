@@ -7,7 +7,8 @@
 //!
 //! Every game gets the same options for agents and CI (see [`Config`]): run
 //! exact simulation ticks headless (`--ticks`), record a run and play it
-//! back (`--record`, `--replay`), or run a fixed number of frames, save a
+//! back (`--record`, `--replay`), check a scenario (`--scenario`), find
+//! where two runs first differ (`--compare`), or run a fixed number of frames, save a
 //! screenshot of the last one and print a JSON report.
 //! Natively they come from the command line, in a browser from the page URL.
 //! [`launch`] handles both:
@@ -37,11 +38,11 @@ mod web;
 pub use config::Config;
 pub use headless::{run_ticks, sim_config};
 pub use keel_core::{
-    Change, Checkpoint, Divergence, Edge, Input, Inspector, Replay, Rng, Session, Setup, SimConfig,
-    Simulation, State, Tick, Value,
+    Change, Checkpoint, Difference, Divergence, Edge, Input, Inspector, Replay, Rng, Scenario,
+    Session, Setup, SimConfig, Simulation, State, Tick, Value,
 };
 pub use keel_render::{Camera2d, Color, Filter, Gpu, Image, Sprite, SpriteBatch, TextureId, wgpu};
-pub use report::{FrameStats, RunReport, TickReport};
+pub use report::{CompareReport, FrameStats, RunReport, ScenarioReport, TickReport};
 pub use runner::AppError;
 #[cfg(not(target_arch = "wasm32"))]
 pub use runner::run;
@@ -52,8 +53,8 @@ pub use winit::keyboard::KeyCode;
 /// Runs `G` with the standard options applied: from the command line
 /// natively (exiting with code 1 on failure, 2 on bad options), from the page
 /// URL in a browser (failures go to the console and `window.keelReport`).
-/// With `--ticks`, or `--replay` without `--frames`, only the simulation
-/// runs (see [`run_ticks`]).
+/// With `--ticks`, `--scenario`, or `--replay` without `--frames`, only the
+/// simulation runs (see [`run_ticks`]).
 pub fn launch<G: Game>(config: Config) {
     #[cfg(not(target_arch = "wasm32"))]
     {

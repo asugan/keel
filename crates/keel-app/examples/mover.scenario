@@ -1,0 +1,14 @@
+keel-scenario 1
+# Hold right for a second, then down for half a second.
+# cargo run -q -p keel-app --example mover -- --scenario crates/keel-app/examples/mover.scenario
+seed 7
+ticks 120
+0 +right
+60 -right +down
+90 -down
+# The box moves 90 units per second plus a small seeded drift.
+expect 60 box.x > 240
+expect 60..=end box.x = 250 within 5
+expect 0..=end box.y >= 8
+expect 90..=end box.y > 120
+expect end speed = 90

@@ -51,6 +51,16 @@ pub enum SimError {
     },
     /// Playing a replay back did not reproduce its checkpoints.
     Diverged(crate::Divergence),
+    /// A scenario that does not parse, or an expectation that cannot be
+    /// checked (unknown field, incomparable value). `line` counts from 1;
+    /// 0 when there is no line (a scenario built in code).
+    BadScenario {
+        line: usize,
+        message: String,
+    },
+    /// A scenario expectation that did not hold, or was not reached: the
+    /// earliest, with its line, tick and value.
+    ExpectFailed(String),
     /// A state field pattern that matches no registered field.
     UnknownField {
         name: String,
@@ -109,6 +119,9 @@ impl fmt::Display for SimError {
                 "checkpoint at tick {tick} is never reached: the replay ends after {ticks} ticks"
             ),
             Self::Diverged(divergence) => divergence.fmt(f),
+            Self::BadScenario { line: 0, message } => f.write_str(message),
+            Self::BadScenario { line, message } => write!(f, "line {line}: {message}"),
+            Self::ExpectFailed(message) => f.write_str(message),
             Self::UnknownField { name, fields } => {
                 write!(f, "unknown state field {name:?} (fields: {fields})")
             }

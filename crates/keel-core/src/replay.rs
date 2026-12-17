@@ -31,6 +31,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::str::FromStr;
 
+use crate::scenario::{Expect, RawExpect};
 use crate::{Checkpoint, Edge, Session, SimConfig, SimError, Simulation};
 
 /// The format version this build writes and reads.
@@ -159,49 +160,118 @@ impl fmt::Display for Replay {
         writeln!(f, "keel-replay {VERSION}")?;
         writeln!(f, "seed {}", config.seed)?;
         writeln!(f, "tick_hz {}", config.tick_hz)?;
-        if let Some(content) = config.content() {
-            writeln!(f, "content {}", escape(content))?;
-        }
-        for (name, value) in config.settings() {
-            writeln!(f, "setting {name} {}", escape(value))?;
-        }
+        write_content(f, config.content(), config.settings())?;
         writeln!(f, "ticks {}", self.ticks)?;
-        // Each checkpoint goes before the input of its tick, which it
-        // precedes.
-        let mut checkpoints = self.checkpoints.iter().peekable();
-        let mut inputs = self.inputs.iter().peekable();
-        while let Some(&first) = inputs.peek() {
-            let tick = first.tick;
-            while let Some(c) = checkpoints.next_if(|c| c.tick <= tick) {
-                writeln!(f, "check {c}")?;
-            }
-            write!(f, "{tick}")?;
-            while let Some(input) = inputs.next_if(|i| i.tick == tick) {
-                let sign = match input.edge {
-                    Edge::Press => '+',
-                    Edge::Release => '-',
-                };
-                write!(f, " {sign}{}", input.action)?;
-            }
-            writeln!(f)?;
-        }
-        for c in checkpoints {
+        write_body(f, &self.inputs, &self.checkpoints)
+    }
+}
+
+/// The `content` and `setting` header lines.
+pub(crate) fn write_content<'a>(
+    f: &mut fmt::Formatter<'_>,
+    content: Option<&str>,
+    settings: impl Iterator<Item = (&'a str, &'a str)>,
+) -> fmt::Result {
+    if let Some(content) = content {
+        writeln!(f, "content {}", escape(content))?;
+    }
+    for (name, value) in settings {
+        writeln!(f, "setting {name} {}", escape(value))?;
+    }
+    Ok(())
+}
+
+/// Input and `check` lines, each checkpoint before the input of its tick,
+/// which it precedes.
+pub(crate) fn write_body(
+    f: &mut fmt::Formatter<'_>,
+    inputs: &[RecordedInput],
+    checkpoints: &[Checkpoint],
+) -> fmt::Result {
+    let mut checkpoints = checkpoints.iter().peekable();
+    let mut inputs = inputs.iter().peekable();
+    while let Some(&first) = inputs.peek() {
+        let tick = first.tick;
+        while let Some(c) = checkpoints.next_if(|c| c.tick <= tick) {
             writeln!(f, "check {c}")?;
         }
-        Ok(())
+        write!(f, "{tick}")?;
+        while let Some(input) = inputs.next_if(|i| i.tick == tick) {
+            let sign = match input.edge {
+                Edge::Press => '+',
+                Edge::Release => '-',
+            };
+            write!(f, " {sign}{}", input.action)?;
+        }
+        writeln!(f)?;
     }
+    for c in checkpoints {
+        writeln!(f, "check {c}")?;
+    }
+    Ok(())
 }
 
 impl FromStr for Replay {
     type Err = SimError;
 
     fn from_str(text: &str) -> Result<Self, SimError> {
-        Parser::default().parse(text)
+        let parsed = Parser::new(Kind::Replay).parse(text)?;
+        let mut config = SimConfig::new(parsed.seed.unwrap_or_default())
+            .with_tick_hz(parsed.tick_hz.unwrap_or_default());
+        if let Some(content) = parsed.content {
+            config = config.with_content(content);
+        }
+        for (name, value) in parsed.settings {
+            config = config.with_setting(name, value);
+        }
+        Ok(Replay {
+            config,
+            ticks: parsed.ticks,
+            inputs: parsed.inputs,
+            checkpoints: parsed.checkpoints,
+        })
     }
 }
 
-#[derive(Default)]
-struct Parser {
+/// Which text format a [`Parser`] reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Replay,
+    Scenario,
+}
+
+impl Kind {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Replay => "replay",
+            Self::Scenario => "scenario",
+        }
+    }
+
+    fn error(self, line: usize, message: String) -> SimError {
+        match self {
+            Self::Replay => SimError::BadReplay { line, message },
+            Self::Scenario => SimError::BadScenario { line, message },
+        }
+    }
+}
+
+/// The contents of a replay or scenario file.
+pub(crate) struct Parsed {
+    pub seed: Option<u64>,
+    pub tick_hz: Option<u32>,
+    pub ticks: u64,
+    pub content: Option<String>,
+    pub settings: BTreeMap<String, String>,
+    pub inputs: Vec<RecordedInput>,
+    pub checkpoints: Vec<Checkpoint>,
+    pub expects: Vec<Expect>,
+}
+
+/// Reads replays and scenarios: the same lines, except that a scenario's
+/// `seed`, `tick_hz` and `ticks` are optional and it has `expect` lines.
+pub(crate) struct Parser {
+    kind: Kind,
     seed: Option<u64>,
     tick_hz: Option<u32>,
     ticks: Option<u64>,
@@ -209,14 +279,35 @@ struct Parser {
     settings: BTreeMap<String, String>,
     inputs: Vec<RecordedInput>,
     checkpoints: Vec<Checkpoint>,
+    /// Expectations by line, ranges not yet resolved against the length.
+    expects: Vec<(usize, RawExpect)>,
     /// Tick of the last input line.
     last_tick: Option<u64>,
-    /// Set at the first input or check line: no more headers after it.
+    /// Set at the first input, check or expect line: no more headers after
+    /// it.
     body: bool,
 }
 
 impl Parser {
-    fn parse(mut self, text: &str) -> Result<Replay, SimError> {
+    pub(crate) fn new(kind: Kind) -> Self {
+        Self {
+            kind,
+            seed: None,
+            tick_hz: None,
+            ticks: None,
+            content: None,
+            settings: BTreeMap::new(),
+            inputs: Vec::new(),
+            checkpoints: Vec::new(),
+            expects: Vec::new(),
+            last_tick: None,
+            body: false,
+        }
+    }
+
+    pub(crate) fn parse(mut self, text: &str) -> Result<Parsed, SimError> {
+        let kind = self.kind;
+        let first = format!("keel-{} {VERSION}", kind.name());
         let mut versioned = false;
         let mut last_line = 0;
         for (index, line) in text.lines().enumerate() {
@@ -226,55 +317,68 @@ impl Parser {
             if line.trim_end().is_empty() || line.starts_with('#') {
                 continue;
             }
-            let fail = |message: String| SimError::BadReplay { line: n, message };
+            let fail = |message: String| kind.error(n, message);
             if !versioned {
                 versioned = true;
-                match line.trim_end().strip_prefix("keel-replay ") {
+                let prefix = format!("keel-{} ", kind.name());
+                match line.trim_end().strip_prefix(&prefix) {
                     Some(VERSION) => continue,
                     Some(other) => {
                         return Err(fail(format!(
-                            "replay format version {other:?} is not supported \
-                             (this build reads {VERSION})"
+                            "{} format version {other:?} is not supported \
+                             (this build reads {VERSION})",
+                            kind.name()
                         )));
                     }
                     None => {
                         return Err(fail(format!(
-                            "not a Keel replay: the first line must be \"keel-replay {VERSION}\""
+                            "not a Keel {}: the first line must be \"{first}\"",
+                            kind.name()
                         )));
                     }
                 }
             }
             if line.starts_with(|c: char| c.is_ascii_digit()) {
                 self.input_line(line).map_err(&fail)?;
-            } else if line.split_whitespace().next() == Some("check") {
-                self.check_line(line).map_err(&fail)?;
             } else {
-                self.header_line(line).map_err(fail)?;
+                match line.split_whitespace().next() {
+                    Some("check") => self.check_line(line).map_err(&fail)?,
+                    Some("expect") if kind == Kind::Scenario => {
+                        self.expect_line(n, line).map_err(&fail)?;
+                    }
+                    _ => self.header_line(line).map_err(fail)?,
+                }
             }
         }
         if !versioned {
-            return Err(SimError::BadReplay {
-                line: 1,
-                message: format!("empty replay: expected \"keel-replay {VERSION}\""),
-            });
+            return Err(kind.error(1, format!("empty {}: expected \"{first}\"", kind.name())));
         }
-        let ticks = self.required().map_err(|message| SimError::BadReplay {
-            line: last_line,
-            message,
-        })?;
-        let mut config = SimConfig::new(self.seed.unwrap_or_default())
-            .with_tick_hz(self.tick_hz.unwrap_or_default());
-        if let Some(content) = self.content {
-            config = config.with_content(content);
+        if kind == Kind::Replay {
+            self.required()
+                .map_err(|message| kind.error(last_line, message))?;
         }
-        for (name, value) in self.settings {
-            config = config.with_setting(name, value);
-        }
-        Ok(Replay {
-            config,
+        let ticks = self.ticks.unwrap_or_else(|| {
+            let inputs = self.inputs.last().map(|i| i.tick + 1);
+            let checks = self.checkpoints.last().map(|c| c.tick);
+            let expects = self.expects.iter().map(|(_, e)| e.last_tick()).max();
+            inputs.max(checks).max(expects).unwrap_or(0)
+        });
+        let expects = std::mem::take(&mut self.expects)
+            .into_iter()
+            .map(|(line, raw)| {
+                raw.resolve(line, ticks)
+                    .map_err(|message| kind.error(line, message))
+            })
+            .collect::<Result<_, _>>()?;
+        Ok(Parsed {
+            seed: self.seed,
+            tick_hz: self.tick_hz,
             ticks,
+            content: self.content,
+            settings: self.settings,
             inputs: self.inputs,
             checkpoints: self.checkpoints,
+            expects,
         })
     }
 
@@ -296,6 +400,17 @@ impl Parser {
                 missing.join(", ")
             )),
         }
+    }
+
+    /// Marks the start of the body; a replay must have its headers by then.
+    fn start_body(&mut self) -> Result<(), String> {
+        if !self.body {
+            if self.kind == Kind::Replay {
+                self.required()?;
+            }
+            self.body = true;
+        }
+        Ok(())
     }
 
     fn header_line(&mut self, line: &str) -> Result<(), String> {
@@ -344,21 +459,37 @@ impl Parser {
                 self.settings.insert(name.into(), unescape(value)?);
             }
             other => {
+                let expect = match self.kind {
+                    Kind::Replay => "",
+                    Kind::Scenario => " expect,",
+                };
                 return Err(format!(
                     "unknown line {other:?} (expected seed, tick_hz, ticks, content, \
-                     setting, check or an input line such as \"60 +jump -left\")"
+                     setting, check,{expect} or an input line such as \"60 +jump -left\")"
                 ));
             }
         }
         Ok(())
     }
 
-    fn check_line(&mut self, line: &str) -> Result<(), String> {
-        if !self.body {
-            self.required()?;
-            self.body = true;
+    /// The length if it is known already: always in a replay, only with a
+    /// `ticks` line in a scenario.
+    fn after_end(&self, what: &str, tick: u64, reach: bool) -> Result<(), String> {
+        let Some(ticks) = self.ticks else {
+            return Ok(());
+        };
+        let past = if reach { tick > ticks } else { tick >= ticks };
+        if past {
+            let (verb, name) = (if reach { "reached" } else { "applied" }, self.kind.name());
+            return Err(format!(
+                "{what} at tick {tick} is never {verb}: the {name} ends after {ticks} ticks"
+            ));
         }
-        let ticks = self.ticks.unwrap_or_default();
+        Ok(())
+    }
+
+    fn check_line(&mut self, line: &str) -> Result<(), String> {
+        self.start_body()?;
         let mut parts = line.split_whitespace().skip(1);
         let (Some(tick), Some(hash), None) = (parts.next(), parts.next(), parts.next()) else {
             return Err("expected \"check TICK HASH\" (HASH in 16 hex digits)".into());
@@ -377,19 +508,22 @@ impl Parser {
                 last.tick
             ));
         }
-        if tick > ticks {
-            return Err(SimError::CheckpointAfterEnd { tick, ticks }.to_string());
-        }
+        self.after_end("checkpoint", tick, true)?;
         self.checkpoints.push(Checkpoint { tick, hash });
         Ok(())
     }
 
+    fn expect_line(&mut self, n: usize, line: &str) -> Result<(), String> {
+        self.start_body()?;
+        let rest = line.trim_end().strip_prefix("expect").unwrap_or_default();
+        let raw = RawExpect::parse(rest.trim_start())?;
+        self.after_end("expectation", raw.last_tick(), true)?;
+        self.expects.push((n, raw));
+        Ok(())
+    }
+
     fn input_line(&mut self, line: &str) -> Result<(), String> {
-        if !self.body {
-            self.required()?;
-            self.body = true;
-        }
-        let ticks = self.ticks.unwrap_or_default();
+        self.start_body()?;
         let mut parts = line.split_whitespace();
         let tick: u64 = number(parts.next().unwrap_or_default(), "input tick")?;
         if let Some(last) = self.last_tick.filter(|&last| tick < last) {
@@ -397,9 +531,7 @@ impl Parser {
                 "tick {tick} comes after tick {last}; input lines must be in tick order"
             ));
         }
-        if tick >= ticks {
-            return Err(SimError::InputAfterEnd { tick, ticks }.to_string());
-        }
+        self.after_end("input", tick, false)?;
         let before = self.inputs.len();
         for part in parts {
             let edge = match part.chars().next() {
@@ -431,7 +563,7 @@ impl Parser {
     }
 }
 
-fn number<T: FromStr>(s: &str, what: &str) -> Result<T, String> {
+pub(crate) fn number<T: FromStr>(s: &str, what: &str) -> Result<T, String> {
     s.trim().parse().map_err(|_| {
         format!(
             "{what}: expected a non-negative integer, got {:?}",

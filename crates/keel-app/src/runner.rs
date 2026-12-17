@@ -174,7 +174,9 @@ impl<G: Game> Runner<G> {
     /// Creates the simulation (or loads the replay) and checks the key
     /// bindings.
     fn new(config: Config, started: Instant) -> Result<Self, String> {
-        let (session, replay_ticks) = crate::headless::start_session::<G::Sim>(&config)?;
+        let crate::headless::Start {
+            session, length, ..
+        } = crate::headless::start_session::<G::Sim>(&config)?;
         let bindings = G::BINDINGS
             .iter()
             .map(|&(key, name)| {
@@ -187,7 +189,7 @@ impl<G: Game> Runner<G> {
             config,
             started,
             session,
-            replaying: replay_ticks.is_some(),
+            replaying: length.is_some(),
             recorded: None,
             end_state: None,
             bindings,

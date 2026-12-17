@@ -252,6 +252,190 @@ fn bad_replays_fail_with_the_file_and_reason() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+const SCENARIO: &str = "keel-scenario 1
+seed 3
+setting KEEL_TEST_START 100
+10 +jump
+20 -jump
+expect 30 airborne = 10
+expect 0..=end ticks >= 100
+";
+
+#[test]
+fn runs_a_scenario_and_reports_its_expectations() {
+    let dir = scratch("scenario");
+    let path = dir.join("jump.scenario");
+    std::fs::write(&path, SCENARIO).unwrap();
+    let replay = dir.join("jump.replay");
+
+    let report = keel_app::run_ticks::<Counter>(&config(&[
+        "--scenario",
+        arg(&path),
+        "--record",
+        arg(&replay),
+    ]));
+    assert_eq!(report.error, None);
+    assert_eq!((report.seed, report.ticks, report.inputs), (3, 30, 2));
+    assert_eq!(report.settings, [("KEEL_TEST_START".into(), "100".into())]);
+    let scenario = report.scenario.clone().unwrap();
+    assert_eq!(scenario.path, path);
+    assert_eq!((scenario.expects, scenario.passed), (2, 2));
+    assert_eq!((scenario.failed_at, scenario.failures.len()), (None, 0));
+    let json = report.to_json();
+    assert!(
+        json.contains(r#""expects":2,"passed":2,"failed_at":null,"failures":[]}"#),
+        "{json}"
+    );
+    assert!(!json.contains("\"compare\""), "{json}");
+
+    // The recording replays the same run.
+    let played = keel_app::run_ticks::<Counter>(&config(&["--replay", arg(&replay)]));
+    assert_eq!((played.error, played.checkpoint), (None, report.checkpoint));
+
+    // --seed overrides the scenario's seed.
+    let report =
+        keel_app::run_ticks::<Counter>(&config(&["--scenario", arg(&path), "--seed", "5"]));
+    assert_eq!((report.error, report.seed), (None, 5));
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_failing_scenario_names_the_line_tick_and_value() {
+    let dir = scratch("scenario-fail");
+    let path = dir.join("jump.scenario");
+    std::fs::write(&path, SCENARIO.replace("20 -jump", "15 -jump")).unwrap();
+    let report = keel_app::run_ticks::<Counter>(&config(&["--scenario", arg(&path)]));
+    let error = report
+        .error
+        .clone()
+        .unwrap()
+        .replace(arg(&path), "jump.scenario");
+    assert_eq!(
+        error,
+        "scenario jump.scenario: line 6: expected airborne = 10 at tick 30, got 5"
+    );
+    let scenario = report.scenario.unwrap();
+    assert_eq!((scenario.passed, scenario.failed_at), (1, Some(30)));
+    assert_eq!(
+        scenario.failures,
+        ["line 6: expected airborne = 10 at tick 30, got 5"]
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn compare_reports_the_first_difference() {
+    let dir = scratch("compare");
+    let original = dir.join("original.scenario");
+    std::fs::write(&original, SCENARIO).unwrap();
+    let edited = dir.join("edited.scenario");
+    std::fs::write(&edited, SCENARIO.replace("20 -jump", "15 -jump")).unwrap();
+
+    let report = keel_app::run_ticks::<Counter>(&config(&[
+        "--scenario",
+        arg(&edited),
+        "--compare",
+        arg(&original),
+    ]));
+    let compare = report.compare.clone().unwrap();
+    assert_eq!(compare.path, original);
+    let difference = compare.difference.unwrap();
+    assert_eq!(difference.tick, 16);
+    assert_eq!(
+        difference.to_string(),
+        "state first differs at tick 16 (tick 15 ran differently): \
+         @held: \"jump\" -> \"\", airborne: 6 -> 5"
+    );
+    assert!(report.to_json().contains(r#""compare":{"path":"#));
+
+    // The same run compared with itself, and a recorded replay of it: no
+    // difference, and not an error.
+    let replay = dir.join("original.replay");
+    let report = keel_app::run_ticks::<Counter>(&config(&[
+        "--scenario",
+        arg(&original),
+        "--compare",
+        arg(&original),
+        "--record",
+        arg(&replay),
+    ]));
+    assert_eq!(report.error, None);
+    assert_eq!(report.compare.unwrap().difference, None);
+    let report = keel_app::run_ticks::<Counter>(&config(&[
+        "--replay",
+        arg(&replay),
+        "--compare",
+        arg(&original),
+    ]));
+    assert_eq!(
+        (report.error, report.compare.unwrap().difference),
+        (None, None)
+    );
+
+    // Plain ticks against the scenario: the setting differs from the start.
+    let report =
+        keel_app::run_ticks::<Counter>(&config(&["--ticks", "30", "--compare", arg(&original)]));
+    assert_eq!(report.error, None);
+    let difference = report.compare.unwrap().difference.unwrap();
+    assert_eq!(difference.tick, 0);
+    assert!(
+        difference.to_string().contains("ticks: 100 -> 0"),
+        "{difference}"
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn bad_scenarios_fail_with_the_file_and_reason() {
+    let dir = scratch("scenario-bad");
+    let run = |name: &str, text: &str| {
+        let path = dir.join(name);
+        std::fs::write(&path, text).unwrap();
+        let error = keel_app::run_ticks::<Counter>(&config(&["--scenario", arg(&path)]))
+            .error
+            .unwrap();
+        error.replace(arg(&path), name)
+    };
+    assert_eq!(
+        run(
+            "field.scenario",
+            "keel-scenario 1\nticks 5\nexpect 2 hp = 3\n"
+        ),
+        "scenario field.scenario: line 3: unknown state field \"hp\" (fields: ticks, airborne)"
+    );
+    assert_eq!(
+        run("replay.scenario", "keel-replay 1\n"),
+        "scenario replay.scenario: line 1: not a Keel scenario: the first line must be \
+         \"keel-scenario 1\""
+    );
+    assert_eq!(
+        run(
+            "content.scenario",
+            "keel-scenario 1\ncontent r1\nexpect 1 ticks = 1\n"
+        ),
+        "scenario content.scenario: scenario is for content \"r1\" but content none is loaded"
+    );
+    let missing = dir.join("missing.scenario");
+    let report = keel_app::run_ticks::<Counter>(&config(&["--scenario", arg(&missing)]));
+    assert!(
+        report
+            .error
+            .unwrap()
+            .starts_with("could not read scenario "),
+        "{missing:?}"
+    );
+    let report =
+        keel_app::run_ticks::<Counter>(&config(&["--ticks", "1", "--compare", arg(&missing)]));
+    assert!(
+        report
+            .error
+            .unwrap()
+            .starts_with("could not read --compare file "),
+        "{missing:?}"
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
 #[test]
 fn rejects_a_wrong_key_binding_before_opening_a_window() {
     struct BadBinding;
@@ -282,4 +466,5 @@ fn windowed_run_refuses_ticks() {
     }
     assert!(keel_app::run::<Plain>(config(&["--ticks", "1"])).is_err());
     assert!(keel_app::run::<Plain>(config(&["--replay", "a.replay"])).is_err());
+    assert!(keel_app::run::<Plain>(config(&["--scenario", "a.scenario"])).is_err());
 }

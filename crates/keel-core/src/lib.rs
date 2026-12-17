@@ -14,12 +14,18 @@
 //! A simulation names its state fields in [`Simulation::inspect`]. Tests and
 //! tools read them as a [`State`]; [`Checkpoint`]s hash them, and replays
 //! carry checkpoints so playback reports where a run stops matching.
+//!
+//! A [`Scenario`] is input plus expectations on state fields, in plain text
+//! like a replay; a run reports the first tick each expectation fails at.
+//! [`Session::compare`] steps two sessions side by side and reports the
+//! first tick and the fields where they differ.
 
 mod clock;
 mod error;
 pub mod input;
 pub mod replay;
 mod rng;
+pub mod scenario;
 mod sim;
 pub mod state;
 
@@ -28,5 +34,6 @@ pub use error::SimError;
 pub use input::{Action, ActionRef, Actions, Edge, Input, MAX_ACTIONS};
 pub use replay::{RecordedInput, Replay};
 pub use rng::Rng;
+pub use scenario::{Expectations, Failure, Scenario};
 pub use sim::{Session, Setup, SimConfig, Simulation, Tick};
-pub use state::{Change, Checkpoint, Divergence, Inspector, State, Value};
+pub use state::{Change, Checkpoint, Difference, Divergence, Inspector, State, Value};
