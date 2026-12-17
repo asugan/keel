@@ -32,17 +32,18 @@ mod config;
 mod headless;
 mod report;
 mod runner;
+mod verbose;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
 pub use config::Config;
 pub use headless::{run_ticks, sim_config};
 pub use keel_core::{
-    Change, Checkpoint, Difference, Divergence, Edge, Input, Inspector, Replay, Rng, Scenario,
-    Session, Setup, SimConfig, Simulation, State, Tick, Value,
+    Change, Checkpoint, Code, Diagnostic, Difference, Divergence, Edge, Input, Inspector, Replay,
+    Rng, Scenario, Session, Setup, SimConfig, Simulation, State, Tick, Value,
 };
 pub use keel_render::{Camera2d, Color, Filter, Gpu, Image, Sprite, SpriteBatch, TextureId, wgpu};
-pub use report::{CompareReport, FrameStats, RunReport, ScenarioReport, TickReport};
+pub use report::{CompareReport, FrameStats, RunReport, SCHEMA, ScenarioReport, TickReport};
 pub use runner::AppError;
 #[cfg(not(target_arch = "wasm32"))]
 pub use runner::run;
@@ -51,22 +52,34 @@ pub use runner::spawn;
 pub use winit::keyboard::KeyCode;
 
 /// Runs `G` with the standard options applied: from the command line
-/// natively (exiting with code 1 on failure, 2 on bad options), from the page
-/// URL in a browser (failures go to the console and `window.keelReport`).
-/// With `--ticks`, `--scenario`, or `--replay` without `--frames`, only the
-/// simulation runs (see [`run_ticks`]).
+/// natively, from the page URL in a browser (failures go to the console and
+/// `window.keelReport`). With `--ticks`, `--scenario`, or `--replay` without
+/// `--frames`, only the simulation runs (see [`run_ticks`]).
+///
+/// Natively a failed run prints `error[CODE]: message` on stderr, its JSON
+/// report on stdout, and exits with the code's status
+/// ([`keel_core::Code::exit_status`]): 1 when a check failed, 2 for a bad
+/// option, 3 for a bad game or input file, 4 when the environment failed.
 pub fn launch<G: Game>(config: Config) {
     #[cfg(not(target_arch = "wasm32"))]
     {
         let config = config.parse_args();
-        if config.is_headless() {
-            if let Some(err) = run_ticks::<G::Sim>(&config).error {
-                eprintln!("error: {err}");
-                std::process::exit(1);
-            }
-        } else if let Err(err) = run::<G>(config) {
-            eprintln!("error: {err}");
-            std::process::exit(1);
+        let error = if config.is_headless() {
+            run_ticks::<G::Sim>(&config).error
+        } else {
+            let json = config.json;
+            run::<G>(config).err().map(|err| {
+                let diagnostic = err.diagnostic();
+                if !json {
+                    // Failed runs always leave a JSON line on stdout.
+                    println!("{}", report::error_json(&diagnostic));
+                }
+                diagnostic
+            })
+        };
+        if let Some(err) = error {
+            eprintln!("{}", err.line());
+            std::process::exit(i32::from(err.code.exit_status()));
         }
     }
     #[cfg(target_arch = "wasm32")]
@@ -77,8 +90,11 @@ pub fn launch<G: Game>(config: Config) {
                 run_ticks::<G::Sim>(&config);
             }
             Ok(Some(config)) => spawn::<G>(config),
-            Ok(None) => web::report_error(Config::USAGE),
-            Err(msg) => web::report_error(&format!("bad URL option: {msg}")),
+            Ok(None) => web::report_error(&keel_core::Diagnostic::new(
+                keel_core::Code::UNKNOWN_OPTION,
+                Config::USAGE,
+            )),
+            Err(err) => web::report_error(&err.context("bad URL option")),
         }
     }
 }

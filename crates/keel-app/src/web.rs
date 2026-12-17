@@ -31,16 +31,19 @@ pub(crate) fn report(json: &str, png: Option<&[u8]>) {
 }
 
 /// Reports a run that failed before it could produce a report.
-pub(crate) fn report_error(message: &str) {
-    web_sys::console::error_1(&JsValue::from_str(message));
-    report(&crate::report::error_json(message), None);
+pub(crate) fn report_error(err: &keel_core::Diagnostic) {
+    web_sys::console::error_1(&JsValue::from_str(&err.line()));
+    report(&crate::report::error_json(err), None);
 }
 
 /// Sends panics to the console and the page's `keelReport`, so an automated
 /// run fails at once instead of waiting for its timeout.
 pub(crate) fn install_panic_hook() {
     std::panic::set_hook(Box::new(|info| {
-        report_error(&format!("panic: {info}"));
+        report_error(&keel_core::Diagnostic::new(
+            keel_core::Code::PANICKED,
+            format!("panic: {info}"),
+        ));
     }));
 }
 

@@ -3,11 +3,12 @@
 
 use std::path::Path;
 
-use keel_core::{Expectations, Replay, Session, SimConfig, Simulation, State};
+use keel_core::{Code, Diagnostic, Expectations, Replay, Session, SimConfig, Simulation, State};
 #[cfg(not(target_arch = "wasm32"))]
 use keel_core::{Scenario, SimError};
 use web_time::Instant;
 
+use crate::verbose::{catch, note};
 use crate::{CompareReport, Config, ScenarioReport, TickReport};
 
 /// The simulation config for a run: seed and tick rate from `config`, its
@@ -39,18 +40,20 @@ pub(crate) struct Start<S> {
 /// The session a run starts with: from `config.scenario` or
 /// `config.replay` (whose content revision must match `config.content`),
 /// otherwise new from [`sim_config`].
-pub(crate) fn start_session<S: Simulation>(config: &Config) -> Result<Start<S>, String> {
-    // Browsers have no files (`Config::parse_query` refuses the option):
-    // leave scenarios out of the web build.
+pub(crate) fn start_session<S: Simulation>(config: &Config) -> Result<Start<S>, Diagnostic> {
+    // Browsers have no files (`Config::parse_query` refuses the options):
+    // leave replays and scenarios out of the web build.
     #[cfg(not(target_arch = "wasm32"))]
-    if let Some(path) = &config.scenario {
-        return start_scenario(path, &read(path, "scenario")?, config, config.seed_given);
-    }
-    if let Some(path) = &config.replay {
-        return start_replay(path, &read(path, "replay")?, config);
+    {
+        if let Some(path) = &config.scenario {
+            return start_scenario(path, &read(path, "scenario")?, config, config.seed_given);
+        }
+        if let Some(path) = &config.replay {
+            return start_replay(path, &read(path, "replay")?, config);
+        }
     }
     let session = Session::new(sim_config::<S>(config))
-        .map_err(|err| format!("simulation setup failed: {err}"))?;
+        .map_err(|err| Diagnostic::from(err).context("simulation setup failed"))?;
     Ok(Start {
         session,
         length: None,
@@ -59,7 +62,7 @@ pub(crate) fn start_session<S: Simulation>(config: &Config) -> Result<Start<S>, 
 }
 
 /// The baseline of `--compare`, if it is set. Never in a browser.
-fn start_compare<S: Simulation>(config: &Config) -> Result<Option<Session<S>>, String> {
+fn start_compare<S: Simulation>(config: &Config) -> Result<Option<Session<S>>, Diagnostic> {
     #[cfg(not(target_arch = "wasm32"))]
     if let Some(path) = &config.compare {
         return start_baseline(path, config).map(Some);
@@ -71,7 +74,7 @@ fn start_compare<S: Simulation>(config: &Config) -> Result<Option<Session<S>>, S
 #[cfg(not(target_arch = "wasm32"))]
 /// The run `--compare` checks against: a replay or a scenario, told apart
 /// by their first line. `--seed` does not override its seed.
-fn start_baseline<S: Simulation>(path: &Path, config: &Config) -> Result<Session<S>, String> {
+fn start_baseline<S: Simulation>(path: &Path, config: &Config) -> Result<Session<S>, Diagnostic> {
     let text = read(path, "--compare file")?;
     let first = text
         .lines()
@@ -84,23 +87,41 @@ fn start_baseline<S: Simulation>(path: &Path, config: &Config) -> Result<Session
     };
     start
         .map(|start| start.session)
-        .map_err(|err| format!("--compare: {err}"))
+        .map_err(|err| err.context("--compare"))
 }
 
-fn read(path: &Path, what: &str) -> Result<String, String> {
-    std::fs::read_to_string(path)
-        .map_err(|err| format!("could not read {what} {}: {err}", path.display()))
+#[cfg(not(target_arch = "wasm32"))]
+fn read(path: &Path, what: &str) -> Result<String, Diagnostic> {
+    std::fs::read_to_string(path).map_err(|err| {
+        Diagnostic::new(
+            Code::READ_FAILED,
+            format!("could not read {what} {}: {err}", path.display()),
+        )
+    })
 }
 
+/// `err` with the file and, when one is to blame, the line in front:
+/// `walk.scenario:9: expected x = 3 at tick 60, got 2`.
+fn in_file(path: &Path, text: Option<&str>, err: &keel_core::SimError) -> Diagnostic {
+    let line = match text {
+        Some(text) => keel_core::replay::locate(text, err),
+        None => err.line(),
+    };
+    let at = line.map_or_else(String::new, |line| format!(":{line}"));
+    Diagnostic::new(
+        err.code(),
+        format!("{}{at}: {}", path.display(), err.detail()),
+    )
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn start_replay<S: Simulation>(
     path: &Path,
     text: &str,
     config: &Config,
-) -> Result<Start<S>, String> {
-    let shown = path.display();
-    let replay: Replay = text
-        .parse()
-        .map_err(|err| format!("replay {shown}: {err}"))?;
+) -> Result<Start<S>, Diagnostic> {
+    let fail = |err| in_file(path, Some(text), &err);
+    let replay: Replay = text.parse().map_err(fail)?;
     replay
         .check_content(config.content.as_deref())
         .and_then(|()| Session::from_replay(&replay))
@@ -109,7 +130,7 @@ fn start_replay<S: Simulation>(
             length: Some(replay.ticks),
             expectations: None,
         })
-        .map_err(|err| format!("replay {shown}: {err}"))
+        .map_err(fail)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -118,9 +139,8 @@ fn start_scenario<S: Simulation>(
     text: &str,
     config: &Config,
     override_seed: bool,
-) -> Result<Start<S>, String> {
-    let shown = path.display();
-    let fail = |err: SimError| format!("scenario {shown}: {err}");
+) -> Result<Start<S>, Diagnostic> {
+    let fail = |err: SimError| in_file(path, Some(text), &err);
     let mut scenario: Scenario = text.parse().map_err(fail)?;
     if override_seed {
         scenario.seed = Some(config.seed);
@@ -135,16 +155,20 @@ fn start_scenario<S: Simulation>(
     })
 }
 
-/// Writes the session so far as a replay file, creating missing parent
-/// directories.
-pub(crate) fn save_replay<S: Simulation>(session: &Session<S>, path: &Path) -> Result<(), String> {
+/// Writes a replay file, creating missing parent directories.
+pub(crate) fn save_replay(replay: &Replay, path: &Path) -> Result<(), Diagnostic> {
     let write = || {
         if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
             std::fs::create_dir_all(parent)?;
         }
-        std::fs::write(path, session.replay().to_string())
+        std::fs::write(path, replay.to_string())
     };
-    write().map_err(|err| format!("could not write replay {}: {err}", path.display()))
+    write().map_err(|err| {
+        Diagnostic::new(
+            Code::WRITE_FAILED,
+            format!("could not write replay {}: {err}", path.display()),
+        )
+    })
 }
 
 /// The end of a run: the selected state fields (`config.fields`) and why
@@ -153,23 +177,25 @@ pub(crate) fn save_replay<S: Simulation>(session: &Session<S>, path: &Path) -> R
 pub(crate) fn finish<S: Simulation>(
     session: &Session<S>,
     config: &Config,
-) -> (Option<State>, Option<String>) {
+) -> (Option<State>, Option<Diagnostic>) {
     let mut error = session.divergence().map(|divergence| {
-        if let Some(path) = &config.scenario {
-            return format!(
-                "scenario {}: {divergence}. If the change is intended, update or delete \
-                 the scenario's check lines",
+        let message = if let Some(path) = &config.scenario {
+            format!(
+                "{}: {divergence}. If the change is intended, update or delete the \
+                 scenario's check lines",
                 path.display()
-            );
-        }
-        let path = config
-            .replay
-            .as_ref()
-            .map_or_else(|| "the replay".into(), |p| p.display().to_string());
-        format!(
-            "replay {path}: {divergence}. If the change is intended, record the replay \
-             again: --replay {path} --record PATH"
-        )
+            )
+        } else {
+            let path = config
+                .replay
+                .as_ref()
+                .map_or_else(|| "the replay".into(), |p| p.display().to_string());
+            format!(
+                "{path}: {divergence}. If the change is intended, record the replay \
+                 again: --replay {path} --record PATH"
+            )
+        };
+        Diagnostic::new(Code::DIVERGED, message)
     });
     let state = if config.fields.is_empty() {
         None
@@ -177,12 +203,46 @@ pub(crate) fn finish<S: Simulation>(
         match session.fields(&config.fields) {
             Ok(state) => Some(state),
             Err(err) => {
-                error.get_or_insert(format!("--fields: {err}"));
+                error.get_or_insert(Diagnostic::from(err).context("--fields"));
                 None
             }
         }
     };
     (state, error)
+}
+
+/// What a run plays: `ticks`, `replay PATH` or `scenario PATH`.
+fn what(config: &Config) -> String {
+    match (&config.scenario, &config.replay) {
+        (Some(path), _) => format!("scenario {}", path.display()),
+        (None, Some(path)) => format!("replay {}", path.display()),
+        (None, None) => "ticks".into(),
+    }
+}
+
+/// `seed 7, 60 Hz, content none, settings A=1 B=2`.
+pub(crate) fn describe(sim: &SimConfig) -> String {
+    let settings: Vec<String> = sim.settings().map(|(k, v)| format!("{k}={v}")).collect();
+    format!(
+        "seed {}, {} Hz, content {}, settings {}",
+        sim.seed,
+        sim.tick_hz,
+        sim.content().unwrap_or("none"),
+        if settings.is_empty() {
+            "none".into()
+        } else {
+            settings.join(" ")
+        }
+    )
+}
+
+/// The diagnostic for a panic in the simulation.
+/// `when` is e.g. `in tick 37`.
+fn panicked(message: &str, when: impl std::fmt::Display) -> Diagnostic {
+    Diagnostic::new(
+        Code::PANICKED,
+        format!("simulation panicked {when}: {message}"),
+    )
 }
 
 /// Runs `S` as fast as possible, with no window or GPU, and reports: exactly
@@ -195,7 +255,8 @@ pub(crate) fn finish<S: Simulation>(
 ///
 /// Fails (in [`TickReport::error`]) if the simulation, replay or scenario
 /// cannot be set up, an expectation does not hold, a replay checkpoint does
-/// not match, `config.timeout` passes first or the replay cannot be
+/// not match, the simulation panics (natively; the run stops at that tick
+/// and still records), `config.timeout` passes first or the replay cannot be
 /// written. A difference found by `config.compare` is not a failure.
 ///
 /// With `config.json` the report is also printed to stdout as one JSON line
@@ -221,101 +282,29 @@ pub fn run_ticks<S: Simulation>(config: &Config) -> TickReport {
         compare: None,
         error: None,
     };
-    let start =
-        start_session::<S>(config).and_then(|start| Ok((start, start_compare::<S>(config)?)));
+    let start = catch(|| {
+        start_session::<S>(config).and_then(|start| Ok((start, start_compare::<S>(config)?)))
+    })
+    .unwrap_or_else(|panic| Err(panicked(&panic, "during setup")));
     match start {
         Err(err) => report.error = Some(err),
-        Ok((start, mut baseline)) => {
-            let Start {
-                mut session,
-                length,
-                mut expectations,
-            } = start;
-            let mut difference = baseline.as_ref().and_then(|b| session.difference(b));
-            let wanted = config.ticks.or(length).unwrap_or(0);
-            let scenario_path = || {
-                config
-                    .scenario
-                    .as_ref()
-                    .map_or_else(String::new, |p| p.display().to_string())
-            };
-            while session.tick() < wanted {
-                session.step();
-                if let Some(expectations) = &mut expectations
-                    && let Err(err) = expectations.check(&session)
-                {
-                    report.error = Some(format!("scenario {}: {err}", scenario_path()));
-                    break;
-                }
-                if difference.is_none()
-                    && let Some(baseline) = &mut baseline
-                {
-                    baseline.step();
-                    difference = session.difference(baseline);
-                }
-                if config.timeout.is_some_and(|t| started.elapsed() >= t) {
-                    report.error = Some(format!(
-                        "timed out after {:.1} s with {}/{wanted} ticks run",
-                        started.elapsed().as_secs_f64(),
-                        session.tick()
-                    ));
-                    break;
-                }
-            }
-            if let (Some(expectations), Some(path)) = (&expectations, &config.scenario) {
-                if let Err(err) = expectations.result() {
-                    report
-                        .error
-                        .get_or_insert(format!("scenario {}: {err}", path.display()));
-                }
-                report.scenario = Some(ScenarioReport {
-                    path: path.clone(),
-                    expects: expectations.len() as u64,
-                    passed: expectations.passed() as u64,
-                    failed_at: expectations.failed_at(),
-                    failures: expectations
-                        .failures()
-                        .iter()
-                        .map(ToString::to_string)
-                        .collect(),
-                });
-            }
-            if let Some(path) = &config.compare {
-                report.compare = Some(CompareReport {
-                    path: path.clone(),
-                    difference,
-                });
-            }
-            let (state, error) = finish(&session, config);
-            if let Some(err) = error {
-                report.error.get_or_insert(err);
-            }
-            report.state = state;
-            report.checkpoint = Some(session.checkpoint());
-            report.checks = session.checkpoints_matched();
-            report.diverged_at = session.divergence().map(|d| d.tick);
-            if let Some(path) = &config.record {
-                match save_replay(&session, path) {
-                    Ok(()) => report.record = Some(path.clone()),
-                    Err(err) => {
-                        report.error.get_or_insert(err);
-                    }
-                }
-            }
-            let sim = session.config();
-            report.seed = sim.seed;
-            report.tick_hz = sim.tick_hz;
-            report.content = sim.content().map(String::from);
-            report.settings = sim
-                .settings()
-                .map(|(k, v)| (k.to_string(), v.to_string()))
-                .collect();
-            report.ticks = session.tick();
-            report.inputs = session.inputs_applied() as u64;
-            report.sim_seconds = session.time();
-        }
+        Ok((start, baseline)) => play(config, start, baseline, &mut report, started),
     }
     report.elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
+    note(config, || {
+        let checkpoint = report
+            .checkpoint
+            .map_or_else(|| "none".into(), |c| c.to_string());
+        format!(
+            "ran {} ticks in {:.3} ms, checkpoint {checkpoint}, {}",
+            report.ticks,
+            report.elapsed_ms,
+            report
+                .error
+                .as_ref()
+                .map_or_else(|| "ok".into(), |e| format!("failed: {}", e.code))
+        )
+    });
     if config.json {
         #[cfg(not(target_arch = "wasm32"))]
         println!("{}", report.to_json());
@@ -323,4 +312,151 @@ pub fn run_ticks<S: Simulation>(config: &Config) -> TickReport {
         crate::web::report(&report.to_json(), None);
     }
     report
+}
+
+/// Steps a started run to its end and fills in `report`.
+fn play<S: Simulation>(
+    config: &Config,
+    start: Start<S>,
+    mut baseline: Option<Session<S>>,
+    report: &mut TickReport,
+    started: Instant,
+) {
+    let Start {
+        mut session,
+        length,
+        mut expectations,
+    } = start;
+    let wanted = config.ticks.or(length).unwrap_or(0);
+    note(config, || {
+        format!(
+            "{}: {}, {wanted} ticks",
+            what(config),
+            describe(session.config())
+        )
+    });
+    let scenario_path = config.scenario.as_deref().unwrap_or(Path::new(""));
+    let mut difference = baseline.as_ref().and_then(|b| session.difference(b));
+    let stepped = catch(|| {
+        while session.tick() < wanted {
+            session.step();
+            if let Some(expectations) = &mut expectations
+                && let Err(err) = expectations.check(&session)
+            {
+                report.error = Some(in_file(scenario_path, None, &err));
+                break;
+            }
+            if difference.is_none()
+                && let Some(baseline) = &mut baseline
+            {
+                baseline.step();
+                difference = session.difference(baseline);
+            }
+            if config.timeout.is_some_and(|t| started.elapsed() >= t) {
+                report.error = Some(Diagnostic::new(
+                    Code::TIMED_OUT,
+                    format!(
+                        "timed out after {:.1} s with {}/{wanted} ticks run",
+                        started.elapsed().as_secs_f64(),
+                        session.tick()
+                    ),
+                ));
+                break;
+            }
+        }
+    });
+    let sane = match stepped {
+        Ok(()) => true,
+        Err(panic) => {
+            report.error = Some(panicked(&panic, format_args!("in tick {}", session.tick())));
+            false
+        }
+    };
+    if let (Some(expectations), Some(path)) = (&expectations, &config.scenario) {
+        if let Err(err) = expectations.result() {
+            report.error.get_or_insert(in_file(path, None, &err));
+        }
+        for failure in expectations.failures() {
+            note(config, || {
+                format!("{}:{}: {}", path.display(), failure.line, failure.detail())
+            });
+        }
+        let failures: Vec<String> = expectations
+            .failures()
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        report.scenario = Some(ScenarioReport {
+            path: path.clone(),
+            expects: expectations.len() as u64,
+            passed: expectations.passed() as u64,
+            failed_at: expectations.failed_at(),
+            failures,
+        });
+    }
+    if let Some(path) = &config.compare {
+        note(config, || match &difference {
+            Some(d) => format!("--compare {}: {d}", path.display()),
+            None => format!("--compare {}: no difference", path.display()),
+        });
+        report.compare = Some(CompareReport {
+            path: path.clone(),
+            difference,
+        });
+    }
+    // After a panic the state may be half-updated, so it is not read. The
+    // recording then includes the tick that panicked and reproduces it.
+    let replay = if sane {
+        let ended = catch(|| {
+            let (state, error) = finish(&session, config);
+            report.state = state;
+            report.checkpoint = Some(session.checkpoint());
+            (error, config.record.is_some().then(|| session.replay()))
+        });
+        match ended {
+            Ok((error, replay)) => {
+                if let Some(err) = error {
+                    report.error.get_or_insert(err);
+                }
+                replay
+            }
+            Err(panic) => {
+                let when = format!("reading its state after tick {}", session.tick());
+                report.error = Some(panicked(&panic, when));
+                None
+            }
+        }
+    } else {
+        config
+            .record
+            .is_some()
+            .then(|| session.replay_of_unfinished_tick())
+    };
+    if let (Some(replay), Some(path)) = (replay, &config.record) {
+        match save_replay(&replay, path) {
+            Ok(()) => report.record = Some(path.clone()),
+            Err(err) => {
+                report.error.get_or_insert(err);
+            }
+        }
+    }
+    report.checks = session.checkpoints_matched();
+    report.diverged_at = session.divergence().map(|d| d.tick);
+    note(config, || {
+        let diverged = report
+            .diverged_at
+            .map_or_else(String::new, |t| format!(", diverged at {t}"));
+        format!("{} checkpoints matched{diverged}", report.checks)
+    });
+    let sim = session.config();
+    report.seed = sim.seed;
+    report.tick_hz = sim.tick_hz;
+    report.content = sim.content().map(String::from);
+    report.settings = sim
+        .settings()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+    report.ticks = session.tick();
+    report.inputs = session.inputs_applied() as u64;
+    report.sim_seconds = session.time();
 }

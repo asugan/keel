@@ -200,14 +200,10 @@ impl Scenario {
         if let Some(content) = &self.content
             && defaults.content() != Some(content.as_str())
         {
-            let loaded = defaults
-                .content()
-                .map_or("none".into(), |c| format!("{c:?}"));
-            return Err(SimError::BadScenario {
-                line: 0,
-                message: format!(
-                    "scenario is for content {content:?} but content {loaded} is loaded"
-                ),
+            return Err(SimError::ContentMismatch {
+                recorded: Some(content.clone()),
+                current: defaults.content().map(String::from),
+                scenario: true,
             });
         }
         let mut config = SimConfig::new(self.seed.unwrap_or(defaults.seed))
@@ -698,6 +694,23 @@ impl fmt::Display for Failure {
         if self.line > 0 {
             write!(f, "line {}: ", self.line)?;
         }
+        self.write_detail(f)
+    }
+}
+
+impl Failure {
+    /// The message without the `line N: ` prefix.
+    pub fn detail(&self) -> String {
+        struct Detail<'a>(&'a Failure);
+        impl fmt::Display for Detail<'_> {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                self.0.write_detail(f)
+            }
+        }
+        Detail(self).to_string()
+    }
+
+    fn write_detail(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.from == self.to {
             return write!(
                 f,
@@ -808,31 +821,32 @@ impl Expectations {
     pub fn result(&self) -> Result<(), SimError> {
         let failures = self.failures();
         if let Some(first) = failures.first() {
-            let mut message = first.to_string();
+            let mut message = first.detail();
             if failures.len() > 1 {
                 let more = failures.len() - 1;
                 let s = if more == 1 { "" } else { "s" };
                 message.push_str(&format!(" ({more} more failed expectation{s})"));
             }
-            return Err(SimError::ExpectFailed(message));
+            return Err(SimError::ExpectFailed {
+                line: first.line,
+                message,
+            });
         }
         if let Some(e) = self
             .expects
             .iter()
             .find(|e| self.checked.is_none_or(|c| c < e.to))
         {
-            let line = if e.line > 0 {
-                format!("line {}: ", e.line)
-            } else {
-                String::new()
-            };
             let ran = self
                 .checked
                 .map_or("no ticks".into(), |c| format!("{c} ticks"));
-            return Err(SimError::ExpectFailed(format!(
-                "{line}expected {} at tick {}, but the run ended after {ran}",
-                e.condition, e.to
-            )));
+            return Err(SimError::ExpectFailed {
+                line: e.line,
+                message: format!(
+                    "expected {} at tick {}, but the run ended after {ran}",
+                    e.condition, e.to
+                ),
+            });
         }
         Ok(())
     }

@@ -79,8 +79,8 @@ fn reports_selected_state_fields() {
 
     let report = keel_app::run_ticks::<Counter>(&config(&["--ticks", "1", "--fields", "hp"]));
     assert_eq!(
-        report.error.as_deref(),
-        Some("--fields: unknown state field \"hp\" (fields: ticks, airborne)")
+        report.error.unwrap().line(),
+        "error[E307]: --fields: unknown state field \"hp\" (fields: ticks, airborne)"
     );
 }
 
@@ -196,10 +196,14 @@ fn an_edited_replay_reports_where_it_diverges() {
         "airborne",
     ]));
     assert_eq!((report.checks, report.diverged_at), (2, Some(120)));
-    let error = report.error.unwrap().replace(arg(&input), "edited.replay");
+    let error = report
+        .error
+        .unwrap()
+        .line()
+        .replace(arg(&input), "edited.replay");
     assert_eq!(
         error,
-        "replay edited.replay: state diverged from the replay at checkpoint 120: one of \
+        "error[E401]: edited.replay: state diverged from the replay at checkpoint 120: one of \
          ticks 60..=119 ran differently (checkpoint 60 matched). If the change is intended, \
          record the replay again: --replay edited.replay --record PATH"
     );
@@ -222,7 +226,7 @@ fn bad_replays_fail_with_the_file_and_reason() {
         let error = keel_app::run_ticks::<Counter>(&config(&["--replay", arg(&path)]))
             .error
             .unwrap();
-        error.replace(arg(&path), name)
+        error.line().replace(arg(&path), name)
     };
     let head = "keel-replay 1\nseed 0\ntick_hz 60\nticks 9\n";
     assert_eq!(
@@ -230,25 +234,31 @@ fn bad_replays_fail_with_the_file_and_reason() {
             "content.replay",
             "keel-replay 1\nseed 0\ntick_hz 60\ncontent r1\nticks 9\n"
         ),
-        "replay content.replay: replay was recorded with content \"r1\" but content none is loaded"
+        "error[E304]: content.replay:4: replay was recorded with content \"r1\" but content none \
+         is loaded"
     );
     assert_eq!(
         run("action.replay", &format!("{head}2 +jmup\n")),
-        "replay action.replay: unknown action \"jmup\" (declared: jump)"
+        "error[E204]: action.replay:5: unknown action \"jmup\"; did you mean \"jump\"? \
+         (declared: jump)"
     );
     assert_eq!(
         run("setting.replay", &format!("{head}setting SPEED 2\n")),
-        "replay setting.replay: undeclared setting \"SPEED\" (declared: KEEL_TEST_START)"
+        "error[E205]: setting.replay:5: undeclared setting \"SPEED\" (declared: KEEL_TEST_START)"
     );
     assert_eq!(
         run("order.replay", &format!("{head}5 +jump\n2 -jump\n")),
-        "replay order.replay: line 6: tick 2 comes after tick 5; input lines must be in tick order"
+        "error[E302]: order.replay:6: tick 2 comes after tick 5; input lines must be in tick order"
     );
     let missing = dir.join("missing.replay");
     let error = keel_app::run_ticks::<Counter>(&config(&["--replay", arg(&missing)]))
         .error
         .unwrap();
-    assert!(error.starts_with("could not read replay "), "{error}");
+    assert_eq!(error.code, keel_app::Code::READ_FAILED);
+    assert!(
+        error.message.starts_with("could not read replay "),
+        "{error}"
+    );
     std::fs::remove_dir_all(dir).ok();
 }
 
@@ -309,10 +319,11 @@ fn a_failing_scenario_names_the_line_tick_and_value() {
         .error
         .clone()
         .unwrap()
+        .line()
         .replace(arg(&path), "jump.scenario");
     assert_eq!(
         error,
-        "scenario jump.scenario: line 6: expected airborne = 10 at tick 30, got 5"
+        "error[E402]: jump.scenario:6: expected airborne = 10 at tick 30, got 5"
     );
     let scenario = report.scenario.unwrap();
     assert_eq!((scenario.passed, scenario.failed_at), (1, Some(30)));
@@ -394,18 +405,18 @@ fn bad_scenarios_fail_with_the_file_and_reason() {
         let error = keel_app::run_ticks::<Counter>(&config(&["--scenario", arg(&path)]))
             .error
             .unwrap();
-        error.replace(arg(&path), name)
+        error.line().replace(arg(&path), name)
     };
     assert_eq!(
         run(
             "field.scenario",
             "keel-scenario 1\nticks 5\nexpect 2 hp = 3\n"
         ),
-        "scenario field.scenario: line 3: unknown state field \"hp\" (fields: ticks, airborne)"
+        "error[E303]: field.scenario:3: unknown state field \"hp\" (fields: ticks, airborne)"
     );
     assert_eq!(
         run("replay.scenario", "keel-replay 1\n"),
-        "scenario replay.scenario: line 1: not a Keel scenario: the first line must be \
+        "error[E303]: replay.scenario:1: not a Keel scenario: the first line must be \
          \"keel-scenario 1\""
     );
     assert_eq!(
@@ -413,7 +424,8 @@ fn bad_scenarios_fail_with_the_file_and_reason() {
             "content.scenario",
             "keel-scenario 1\ncontent r1\nexpect 1 ticks = 1\n"
         ),
-        "scenario content.scenario: scenario is for content \"r1\" but content none is loaded"
+        "error[E304]: content.scenario:2: scenario is for content \"r1\" but content none is \
+         loaded"
     );
     let missing = dir.join("missing.scenario");
     let report = keel_app::run_ticks::<Counter>(&config(&["--scenario", arg(&missing)]));
@@ -421,6 +433,7 @@ fn bad_scenarios_fail_with_the_file_and_reason() {
         report
             .error
             .unwrap()
+            .message
             .starts_with("could not read scenario "),
         "{missing:?}"
     );
@@ -430,6 +443,7 @@ fn bad_scenarios_fail_with_the_file_and_reason() {
         report
             .error
             .unwrap()
+            .message
             .starts_with("could not read --compare file "),
         "{missing:?}"
     );
@@ -448,9 +462,10 @@ fn rejects_a_wrong_key_binding_before_opening_a_window() {
         fn render(&mut self, _: &mut wgpu::RenderPass<'_>) {}
     }
     let err = keel_app::run::<BadBinding>(config(&[])).unwrap_err();
+    assert_eq!(err.code, keel_app::Code::UNKNOWN_ACTION);
     assert_eq!(
         err.message,
-        "bad key binding Space: unknown action \"jmup\" (declared: jump)"
+        "bad key binding Space: unknown action \"jmup\"; did you mean \"jump\"? (declared: jump)"
     );
 }
 

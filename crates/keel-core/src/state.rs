@@ -504,10 +504,10 @@ impl State {
             .find(|p| !state.fields.iter().any(|(n, _)| matches(n, p)))
         {
             None => Ok(state),
-            Some(missing) => Err(SimError::UnknownField {
-                name: (*missing).into(),
-                fields: Self::of(sim).summary(),
-            }),
+            Some(missing) => {
+                let all = Self::of(sim);
+                Err(all.unknown(missing))
+            }
         }
     }
 
@@ -554,10 +554,7 @@ impl State {
             .map(AsRef::as_ref)
             .find(|p| !self.fields.iter().any(|(n, _)| matches(n, p)))
         {
-            return Err(SimError::UnknownField {
-                name: missing.into(),
-                fields: self.summary(),
-            });
+            return Err(self.unknown(missing));
         }
         Ok(Self {
             fields: self
@@ -567,6 +564,25 @@ impl State {
                 .cloned()
                 .collect(),
         })
+    }
+
+    /// The error for a pattern that matches no field, with the closest
+    /// field or group name as a suggestion.
+    fn unknown(&self, pattern: &str) -> SimError {
+        let mut names: Vec<&str> = Vec::new();
+        for (name, _) in &self.fields {
+            let mut prefix = name.as_str();
+            names.push(prefix);
+            while let Some((group, _)) = prefix.rsplit_once('.') {
+                names.push(group);
+                prefix = group;
+            }
+        }
+        SimError::UnknownField {
+            name: pattern.into(),
+            fields: self.summary(),
+            suggestion: crate::diag::suggest(pattern, names).map(String::from),
+        }
     }
 
     /// The field names for error messages: each top-level group as

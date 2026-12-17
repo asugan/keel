@@ -67,6 +67,7 @@ impl Actions {
         self.find(name).ok_or_else(|| SimError::UnknownAction {
             name: name.to_string(),
             declared: crate::error::name_list(self.names),
+            suggestion: crate::diag::suggest(name, self.names.iter().copied()).map(String::from),
         })
     }
 
@@ -111,6 +112,7 @@ impl ActionRef for Action {
             Err(SimError::UnknownAction {
                 name: format!("#{}", self.index()),
                 declared: crate::error::name_list(actions.names),
+                suggestion: None,
             })
         }
     }
@@ -239,7 +241,7 @@ mod tests {
         let err = Actions::new(NAMES).unwrap().get("jmup").unwrap_err();
         assert_eq!(
             err.to_string(),
-            "unknown action \"jmup\" (declared: left, right, jump)"
+            "unknown action \"jmup\"; did you mean \"jump\"? (declared: left, right, jump)"
         );
     }
 

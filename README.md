@@ -52,7 +52,7 @@ cargo run -q -p keel-app --example sprites -- \
   --frames 60 --size 960x540 --screenshot target/keel/sprites.png
 ```
 
-The window closes automatically. The report includes the adapter, backend, presented frames, simulation ticks, startup time, frame intervals, CPU times and screenshot path. A failed run exits with a non-zero status.
+The window closes automatically. The report includes the adapter, backend, presented frames, simulation ticks, startup time, frame intervals, CPU times and screenshot path. A failed run prints one `error[CODE]: message` line on stderr, adds `"error_code"` and `"error"` to the report and exits with 1 when a check failed, 2 for a bad option, 3 for a bad game or input file and 4 when the environment failed. Codes are stable and listed in [docs/diagnostics.md](docs/diagnostics.md).
 
 **A screenshot records what happened. A test decides whether it was correct.** Run the [sprite tests](crates/keel-render/tests/sprites.rs) to see how Keel verifies rendering without a display:
 
@@ -78,6 +78,7 @@ cargo test -p keel-render --test sprites
 | `--timeout SECS` | Fail if the frame or tick limit is not reached in time. Defaults to 30 seconds for `--frames` runs. |
 | `--no-vsync` | Request unsynchronized presentation for benchmarks. |
 | `--json` | Print the run report. Implied by `--frames` and `--ticks`. |
+| `-v`, `--verbose` | Describe the run on stderr (`keel:` lines: what was loaded, failures, GPU, skipped frames) and show wgpu's warnings. `KEEL_LOG=debug` shows more of wgpu's log. |
 | `--backend NAMES` | Restrict the graphics backends, e.g. `vulkan`, `metal`, `dx12` or `gl`, subject to platform support. |
 
 For adapter selection, Keel also follows `WGPU_BACKEND`, `WGPU_ADAPTER_NAME` and `WGPU_POWER_PREF`. For an interactive run, omit the frame and screenshot options. Press Esc to exit.
@@ -147,7 +148,7 @@ cargo run -q -p keel-app --example mover -- --ticks 600 --seed 7 --fields box
 ```
 
 ```json
-{"seed":7,"tick_hz":60,"content":null,"settings":{},"ticks":600,"inputs":0,"sim_seconds":10.000,"elapsed_ms":0.076,"checkpoint":"e3078d78a0bcbac4","checks":0,"diverged_at":null,"state":{"box.x":159.71283,"box.y":89.30365},"replay":null,"record":null,"error":null}
+{"schema":1,"seed":7,"tick_hz":60,"content":null,"settings":{},"ticks":600,"inputs":0,"sim_seconds":10.000,"elapsed_ms":0.076,"checkpoint":"e3078d78a0bcbac4","checks":0,"diverged_at":null,"state":{"box.x":159.71283,"box.y":89.30365},"replay":null,"record":null,"error_code":null,"error":null}
 ```
 
 `checkpoint` hashes the state after the last tick. A browser build reports the same checkpoint as a native one after the same number of ticks. This was checked with `mover` at 28, 58 and 60 ticks on WebGPU and WebGL2.
@@ -208,7 +209,7 @@ cargo run -q -p keel-app --example mover -- --replay mover.replay --frames 300
 Playback checks each checkpoint it reaches and reports the first mismatch. After moving the release in the replay above from tick 120 to tick 90:
 
 ```text
-error: replay mover.replay: state diverged from the replay at checkpoint 120: one of ticks 60..=119 ran differently (checkpoint 60 matched). If the change is intended, record the replay again: --replay mover.replay --record PATH
+error[E401]: mover.replay: state diverged from the replay at checkpoint 120: one of ticks 60..=119 ran differently (checkpoint 60 matched). If the change is intended, record the replay again: --replay mover.replay --record PATH
 ```
 
 The run still goes to the end and exits with status 1. Its report has `"checks":2,"diverged_at":120`. In tests, `session.replay()` captures a run and `replay.run::<Mover>()?` plays it back. A mismatch returns `SimError::Diverged`. Use `replay.without_checkpoints()` to play an edited input anyway. Playback gives bit-identical state on the same build and target ([example](crates/keel-core/tests/replay.rs)). Settings come from the replay, not the environment. Set `Config::content` to the revision of your game data. Keel refuses to play a replay recorded with another revision. Browsers cannot read or write replay files yet.
@@ -242,7 +243,7 @@ KEEL_SPEED=60 cargo run -q -p keel-app --example mover -- --scenario crates/keel
 The report gains `"scenario":{"path":…,"expects":4,"passed":4,"failed_at":null,"failures":[]}`. A failure names the line, the first failing tick and the value there, and the run exits with status 1. After moving the release of `right` from tick 60 to tick 40 in `edited.scenario`:
 
 ```text
-error: scenario edited.scenario: line 7: expected box.x > 240 at tick 60, got 220.24231 (1 more failed expectation)
+error[E402]: edited.scenario:7: expected box.x > 240 at tick 60, got 220.24231 (1 more failed expectation)
 ```
 
 `--compare` finds where that change starts. It runs the original alongside and stops at the first tick with a different checkpoint. It lists what changed from the compared run to this one: held actions (`@held`), the generator (`@rng`) and fields:

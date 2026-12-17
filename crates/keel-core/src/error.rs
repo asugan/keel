@@ -1,5 +1,7 @@
 use std::fmt;
 
+use crate::diag::{Code, did_you_mean};
+
 /// Why a simulation could not be set up or driven.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SimError {
@@ -10,12 +12,15 @@ pub enum SimError {
         name: String,
         /// Comma-separated declared names.
         declared: String,
+        /// The declared name `name` is probably a typo of.
+        suggestion: Option<String>,
     },
     /// A setting was passed or read that `Simulation::SETTINGS` does not
     /// declare. Declaring settings is what lets replays record all of them.
     UndeclaredSetting {
         name: String,
         declared: String,
+        suggestion: Option<String>,
     },
     BadSetting {
         name: String,
@@ -39,10 +44,13 @@ pub enum SimError {
         tick: u64,
         ticks: u64,
     },
-    /// A replay recorded with different game content than is loaded now.
+    /// A replay recorded, or a scenario written, for different game content
+    /// than is loaded now.
     ContentMismatch {
         recorded: Option<String>,
         current: Option<String>,
+        /// `true` for a scenario, `false` for a replay.
+        scenario: bool,
     },
     /// A replay checkpoint for a tick the replay never reaches.
     CheckpointAfterEnd {
@@ -59,14 +67,65 @@ pub enum SimError {
         message: String,
     },
     /// A scenario expectation that did not hold, or was not reached: the
-    /// earliest, with its line, tick and value.
-    ExpectFailed(String),
+    /// earliest, with its line (0 when built in code), tick and value.
+    ExpectFailed {
+        line: usize,
+        message: String,
+    },
     /// A state field pattern that matches no registered field.
     UnknownField {
         name: String,
         /// The registered names, shortened.
         fields: String,
+        /// The registered field or group `name` is probably a typo of.
+        suggestion: Option<String>,
     },
+}
+
+impl SimError {
+    /// The stable code of this kind of error (see [`Code`]).
+    pub fn code(&self) -> Code {
+        match self {
+            Self::TooManyActions(_) => Code::TOO_MANY_ACTIONS,
+            Self::InvalidActionName(_) => Code::BAD_ACTION_NAME,
+            Self::DuplicateAction(_) => Code::DUPLICATE_ACTION,
+            Self::UnknownAction { .. } => Code::UNKNOWN_ACTION,
+            Self::UndeclaredSetting { .. } => Code::UNDECLARED_SETTING,
+            Self::BadSetting { .. } => Code::BAD_SETTING,
+            Self::PastTick { .. } => Code::PAST_TICK,
+            Self::ZeroTickRate => Code::ZERO_TICK_RATE,
+            Self::BadReplay { .. } => Code::BAD_REPLAY,
+            Self::InputAfterEnd { .. } => Code::INPUT_AFTER_END,
+            Self::ContentMismatch { .. } => Code::CONTENT_MISMATCH,
+            Self::CheckpointAfterEnd { .. } => Code::CHECK_AFTER_END,
+            Self::Diverged(_) => Code::DIVERGED,
+            Self::BadScenario { .. } => Code::BAD_SCENARIO,
+            Self::ExpectFailed { .. } => Code::EXPECT_FAILED,
+            Self::UnknownField { .. } => Code::UNKNOWN_FIELD,
+        }
+    }
+
+    /// The line of the replay or scenario text the error is about, when
+    /// the error carries one (see [`crate::replay::locate`] for the rest).
+    pub fn line(&self) -> Option<usize> {
+        match self {
+            Self::BadReplay { line, .. }
+            | Self::BadScenario { line, .. }
+            | Self::ExpectFailed { line, .. } => Some(*line).filter(|&l| l > 0),
+            _ => None,
+        }
+    }
+
+    /// The message without its `line N: ` prefix, for callers that show
+    /// the line their own way (`walk.scenario:9: ...`).
+    pub fn detail(&self) -> String {
+        match self {
+            Self::BadReplay { message, .. }
+            | Self::BadScenario { message, .. }
+            | Self::ExpectFailed { message, .. } => message.clone(),
+            other => other.to_string(),
+        }
+    }
 }
 
 impl fmt::Display for SimError {
@@ -82,12 +141,24 @@ impl fmt::Display for SimError {
                 "invalid action name {name:?} (must be non-empty, without whitespace)"
             ),
             Self::DuplicateAction(name) => write!(f, "action {name:?} declared twice"),
-            Self::UnknownAction { name, declared } => {
-                write!(f, "unknown action {name:?} (declared: {declared})")
-            }
-            Self::UndeclaredSetting { name, declared } => {
-                write!(f, "undeclared setting {name:?} (declared: {declared})")
-            }
+            Self::UnknownAction {
+                name,
+                declared,
+                suggestion,
+            } => write!(
+                f,
+                "unknown action {name:?}{} (declared: {declared})",
+                did_you_mean(suggestion.as_deref())
+            ),
+            Self::UndeclaredSetting {
+                name,
+                declared,
+                suggestion,
+            } => write!(
+                f,
+                "undeclared setting {name:?}{} (declared: {declared})",
+                did_you_mean(suggestion.as_deref())
+            ),
             Self::BadSetting {
                 name,
                 value,
@@ -98,18 +169,25 @@ impl fmt::Display for SimError {
                 "input scheduled for tick {tick}, but the next tick to run is {next}"
             ),
             Self::ZeroTickRate => f.write_str("tick rate must be positive"),
-            Self::BadReplay { line: 0, message } => f.write_str(message),
-            Self::BadReplay { line, message } => write!(f, "line {line}: {message}"),
             Self::InputAfterEnd { tick, ticks } => write!(
                 f,
                 "input at tick {tick} is never applied: the replay ends after {ticks} ticks"
             ),
-            Self::ContentMismatch { recorded, current } => {
+            Self::ContentMismatch {
+                recorded,
+                current,
+                scenario,
+            } => {
                 let rev =
                     |r: &Option<String>| r.as_deref().map_or("none".into(), |r| format!("{r:?}"));
+                let what = if *scenario {
+                    "scenario is for"
+                } else {
+                    "replay was recorded with"
+                };
                 write!(
                     f,
-                    "replay was recorded with content {} but content {} is loaded",
+                    "{what} content {} but content {} is loaded",
                     rev(recorded),
                     rev(current)
                 )
@@ -119,12 +197,23 @@ impl fmt::Display for SimError {
                 "checkpoint at tick {tick} is never reached: the replay ends after {ticks} ticks"
             ),
             Self::Diverged(divergence) => divergence.fmt(f),
-            Self::BadScenario { line: 0, message } => f.write_str(message),
-            Self::BadScenario { line, message } => write!(f, "line {line}: {message}"),
-            Self::ExpectFailed(message) => f.write_str(message),
-            Self::UnknownField { name, fields } => {
-                write!(f, "unknown state field {name:?} (fields: {fields})")
+            Self::BadReplay { line, message }
+            | Self::BadScenario { line, message }
+            | Self::ExpectFailed { line, message } => {
+                if *line > 0 {
+                    write!(f, "line {line}: ")?;
+                }
+                f.write_str(message)
             }
+            Self::UnknownField {
+                name,
+                fields,
+                suggestion,
+            } => write!(
+                f,
+                "unknown state field {name:?}{} (fields: {fields})",
+                did_you_mean(suggestion.as_deref())
+            ),
         }
     }
 }

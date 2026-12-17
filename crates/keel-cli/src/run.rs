@@ -5,17 +5,18 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant};
 
+use keel_core::{Code, Diagnostic};
 use serde_json::{Value, json};
 
-use crate::Output;
 use crate::args::RunArgs;
 use crate::build::{self, round};
 use crate::serve::{self, PageEvent};
+use crate::{Coded, Output};
 
 /// Extra time after the game's own timeout for its report to arrive.
 const GRACE: Duration = Duration::from_secs(10);
 
-pub fn command(args: &RunArgs) -> Result<Output, String> {
+pub fn command(args: &RunArgs) -> Result<Output, Diagnostic> {
     let build = if args.skip_build {
         None
     } else {
@@ -23,7 +24,10 @@ pub fn command(args: &RunArgs) -> Result<Output, String> {
     };
     let dir = build::out_dir(&args.build);
     if !dir.join("index.html").is_file() {
-        return Err(format!("{} has no build; drop --skip-build", dir.display()));
+        return Err(Diagnostic::new(
+            Code::OPTION_CONFLICT,
+            format!("{} has no build; drop --skip-build", dir.display()),
+        ));
     }
 
     let (tx, rx) = std::sync::mpsc::channel();
@@ -39,7 +43,8 @@ pub fn command(args: &RunArgs) -> Result<Output, String> {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
-            .map_err(|err| format!("could not start {}: {err}", chrome.display()))?,
+            .map_err(|err| format!("could not start {}: {err}", chrome.display()))
+            .code(Code::MISSING_TOOL)?,
         profile,
     );
 
@@ -58,19 +63,26 @@ pub fn command(args: &RunArgs) -> Result<Output, String> {
             Ok(PageEvent::Screenshot(png)) => screenshot = Some(png),
             Ok(PageEvent::Report(body)) => {
                 break serde_json::from_str::<Value>(&body)
-                    .map_err(|err| format!("bad report from the page: {err}"))?;
+                    .map_err(|err| format!("bad report from the page: {err}"))
+                    .code(Code::BROWSER_FAILED)?;
             }
             Err(RecvTimeoutError::Timeout) => {
                 if let Ok(Some(status)) = browser.0.try_wait() {
-                    return Err(format!("the browser exited early ({status})"));
+                    return Err(Diagnostic::new(
+                        Code::BROWSER_FAILED,
+                        format!("the browser exited early ({status})"),
+                    ));
                 }
-                return Err(format!(
-                    "no report from the page after {:.0} s{}",
-                    started.elapsed().as_secs_f64(),
-                    errors
-                        .last()
-                        .map(|e| format!("; last page error: {e}"))
-                        .unwrap_or_default()
+                return Err(Diagnostic::new(
+                    Code::TIMED_OUT,
+                    format!(
+                        "no report from the page after {:.0} s{}",
+                        started.elapsed().as_secs_f64(),
+                        errors
+                            .last()
+                            .map(|e| format!("; last page error: {e}"))
+                            .unwrap_or_default()
+                    ),
                 ));
             }
             Err(RecvTimeoutError::Disconnected) => unreachable!("the server keeps a sender"),
@@ -80,17 +92,27 @@ pub fn command(args: &RunArgs) -> Result<Output, String> {
     browser.stop();
 
     let report = page["report"].clone();
-    let mut error = report["error"].as_str().map(str::to_string);
+    // The game's own failure, with its code (older pages send none).
+    let mut error = report["error"].as_str().map(|message| {
+        let code = report["error_code"]
+            .as_str()
+            .and_then(Code::parse)
+            .unwrap_or(Code::BROWSER_FAILED);
+        Diagnostic::new(code, message)
+    });
     let saved = match (&args.screenshot, screenshot) {
         (Some(path), Some(png)) => match save(path, &png) {
             Ok(()) => Some(path.clone()),
             Err(err) => {
-                error.get_or_insert(err);
+                error.get_or_insert(Diagnostic::new(Code::WRITE_FAILED, err));
                 None
             }
         },
         (Some(_), None) => {
-            error.get_or_insert("the page sent no screenshot".into());
+            error.get_or_insert(Diagnostic::new(
+                Code::BROWSER_FAILED,
+                "the page sent no screenshot",
+            ));
             None
         }
         (None, _) => None,
@@ -104,15 +126,11 @@ pub fn command(args: &RunArgs) -> Result<Output, String> {
         "browser_wall_ms": round(wall_ms),
         "screenshot": saved,
         "page_errors": errors,
-        "error": error,
     });
     if let Some(build) = build {
         out["build"] = build.json();
     }
-    Ok(Output {
-        ok: error.is_none(),
-        json: out,
-    })
+    Ok(Output { json: out, error })
 }
 
 fn save(path: &Path, png: &[u8]) -> Result<(), String> {
@@ -122,7 +140,7 @@ fn save(path: &Path, png: &[u8]) -> Result<(), String> {
     std::fs::write(path, png).map_err(|err| format!("could not save {}: {err}", path.display()))
 }
 
-fn find_chrome() -> Result<PathBuf, String> {
+fn find_chrome() -> Result<PathBuf, Diagnostic> {
     if let Some(path) = std::env::var_os("KEEL_CHROME") {
         return Ok(path.into());
     }
@@ -140,7 +158,10 @@ fn find_chrome() -> Result<PathBuf, String> {
     if mac.is_file() {
         return Ok(mac);
     }
-    Err("Chrome or Chromium not found; set KEEL_CHROME to its path".into())
+    Err(Diagnostic::new(
+        Code::MISSING_TOOL,
+        "Chrome or Chromium not found; set KEEL_CHROME to its path",
+    ))
 }
 
 fn chrome_command(chrome: &Path, args: &RunArgs, profile: &Path, url: &str) -> Command {

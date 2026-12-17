@@ -7,17 +7,19 @@ use std::time::Instant;
 
 use serde_json::{Value, json};
 
-use crate::Output;
+use keel_core::{Code, Diagnostic};
+
 use crate::args::BuildArgs;
+use crate::{Coded, Output};
 
 const TARGET: &str = "wasm32-unknown-unknown";
 const SHELL: &str = include_str!("shell.html");
 
-pub fn command(args: &BuildArgs) -> Result<Output, String> {
+pub fn command(args: &BuildArgs) -> Result<Output, Diagnostic> {
     let build = build(args)?;
     Ok(Output {
         json: build.json(),
-        ok: true,
+        error: None,
     })
 }
 
@@ -65,13 +67,15 @@ pub fn out_dir(args: &BuildArgs) -> PathBuf {
         .unwrap_or_else(|| Path::new("target/keel-web").join(args.name()))
 }
 
-pub fn build(args: &BuildArgs) -> Result<WebBuild, String> {
+pub fn build(args: &BuildArgs) -> Result<WebBuild, Diagnostic> {
     let started = Instant::now();
     check_wasm_bindgen()?;
     let wasm = cargo_build(args)?;
 
     let dir = out_dir(args);
-    std::fs::create_dir_all(&dir).map_err(|err| format!("creating {}: {err}", dir.display()))?;
+    std::fs::create_dir_all(&dir)
+        .map_err(|err| format!("creating {}: {err}", dir.display()))
+        .code(Code::WRITE_FAILED)?;
     run_tool(
         Command::new("wasm-bindgen")
             .args([
@@ -105,7 +109,7 @@ pub fn build(args: &BuildArgs) -> Result<WebBuild, String> {
                     .arg(&optimized),
                 "wasm-opt",
             )?;
-            std::fs::rename(&optimized, &wasm_out).map_err(|err| err.to_string())?;
+            std::fs::rename(&optimized, &wasm_out).code(Code::WRITE_FAILED)?;
             true
         }
         None => {
@@ -122,7 +126,7 @@ pub fn build(args: &BuildArgs) -> Result<WebBuild, String> {
         .clone()
         .unwrap_or_else(|| args.name().to_string());
     let html = SHELL.replace("{{TITLE}}", &html_escape(&title));
-    std::fs::write(dir.join("index.html"), html).map_err(|err| err.to_string())?;
+    std::fs::write(dir.join("index.html"), html).code(Code::WRITE_FAILED)?;
 
     let sizes = ["game_bg.wasm", "game.js", "index.html"]
         .into_iter()
@@ -137,7 +141,7 @@ pub fn build(args: &BuildArgs) -> Result<WebBuild, String> {
 }
 
 /// Runs cargo for the wasm target and returns the built `.wasm`.
-fn cargo_build(args: &BuildArgs) -> Result<PathBuf, String> {
+fn cargo_build(args: &BuildArgs) -> Result<PathBuf, Diagnostic> {
     let mut cmd = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
     cmd.args(["build", "--target", TARGET, "--profile", &args.profile])
         .args(["--message-format", "json-render-diagnostics"]);
@@ -167,11 +171,12 @@ fn cargo_build(args: &BuildArgs) -> Result<PathBuf, String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .spawn()
-        .map_err(|err| format!("could not run cargo: {err}"))?;
+        .map_err(|err| format!("could not run cargo: {err}"))
+        .code(Code::MISSING_TOOL)?;
 
     let mut wasm = None;
     for line in BufReader::new(child.stdout.take().expect("piped")).lines() {
-        let line = line.map_err(|err| err.to_string())?;
+        let line = line.code(Code::BUILD_FAILED)?;
         let Ok(msg) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
@@ -191,20 +196,25 @@ fn cargo_build(args: &BuildArgs) -> Result<PathBuf, String> {
                 .map(PathBuf::from);
         }
     }
-    let status = child.wait().map_err(|err| err.to_string())?;
+    let status = child.wait().code(Code::BUILD_FAILED)?;
     if !status.success() {
-        let hint = if installed_targets().is_some_and(|t| !t.contains(TARGET)) {
-            format!(" (the target is missing: rustup target add {TARGET})")
-        } else {
-            String::new()
-        };
-        return Err(format!("cargo build failed{hint}"));
+        if installed_targets().is_some_and(|t| !t.contains(TARGET)) {
+            return Err(Diagnostic::new(
+                Code::MISSING_TOOL,
+                format!("cargo build failed: the target is missing: rustup target add {TARGET}"),
+            ));
+        }
+        return Err(Diagnostic::new(
+            Code::BUILD_FAILED,
+            "cargo build failed (compiler errors above, on stderr)",
+        ));
     }
     wasm.ok_or_else(|| format!("cargo built no .wasm for {:?}", args.name()))
+        .code(Code::BUILD_FAILED)
 }
 
 /// The workspace package with an example or binary called `args.name()`.
-fn owning_package(args: &BuildArgs) -> Result<Option<String>, String> {
+fn owning_package(args: &BuildArgs) -> Result<Option<String>, Diagnostic> {
     let kind = if args.example.is_some() {
         "example"
     } else {
@@ -213,34 +223,52 @@ fn owning_package(args: &BuildArgs) -> Result<Option<String>, String> {
     let out = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
         .args(["metadata", "--no-deps", "--format-version", "1"])
         .output()
-        .map_err(|err| format!("could not run cargo metadata: {err}"))?;
+        .map_err(|err| format!("could not run cargo metadata: {err}"))
+        .code(Code::MISSING_TOOL)?;
     let Ok(meta) = serde_json::from_slice::<Value>(&out.stdout) else {
         return Ok(None);
     };
-    let owners: Vec<&str> = meta["packages"]
+    // (package, target name) for every target of the kind.
+    let targets: Vec<(&str, &str)> = meta["packages"]
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|pkg| {
-            pkg["targets"].as_array().into_iter().flatten().any(|t| {
-                t["name"] == args.name()
-                    && t["kind"]
+        .flat_map(|pkg| {
+            let package = pkg["name"].as_str().unwrap_or("");
+            pkg["targets"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|t| {
+                    t["kind"]
                         .as_array()
                         .is_some_and(|kinds| kinds.iter().any(|k| k == kind))
-            })
+                })
+                .filter_map(move |t| Some((package, t["name"].as_str()?)))
         })
-        .filter_map(|pkg| pkg["name"].as_str())
+        .collect();
+    let owners: Vec<&str> = targets
+        .iter()
+        .filter(|(_, name)| *name == args.name())
+        .map(|(package, _)| *package)
         .collect();
     match owners.as_slice() {
-        [] => Err(format!(
-            "no {kind} called {:?} in this workspace",
-            args.name()
-        )),
+        [] => {
+            let hint = keel_core::diag::suggest(args.name(), targets.iter().map(|(_, n)| *n))
+                .map_or_else(String::new, |s| format!("; did you mean {s:?}?"));
+            Err(Diagnostic::new(
+                Code::BAD_OPTION_VALUE,
+                format!("no {kind} called {:?} in this workspace{hint}", args.name()),
+            ))
+        }
         [one] => Ok(Some((*one).to_string())),
-        many => Err(format!(
-            "several packages have a {kind} called {:?} ({}); pick one with -p",
-            args.name(),
-            many.join(", ")
+        many => Err(Diagnostic::new(
+            Code::OPTION_CONFLICT,
+            format!(
+                "several packages have a {kind} called {:?} ({}); pick one with -p",
+                args.name(),
+                many.join(", ")
+            ),
         )),
     }
 }
@@ -254,21 +282,27 @@ fn installed_targets() -> Option<String> {
 }
 
 /// wasm-bindgen's CLI must match the library version exactly.
-fn check_wasm_bindgen() -> Result<(), String> {
+fn check_wasm_bindgen() -> Result<(), Diagnostic> {
     let wanted = locked_version("wasm-bindgen");
     let install = |v: &str| format!("cargo install wasm-bindgen-cli --version {v} --locked");
     let Ok(out) = Command::new("wasm-bindgen").arg("--version").output() else {
-        return Err(format!(
-            "wasm-bindgen is not installed: {}",
-            install(wanted.as_deref().unwrap_or("<version in Cargo.lock>"))
+        return Err(Diagnostic::new(
+            Code::MISSING_TOOL,
+            format!(
+                "wasm-bindgen is not installed: {}",
+                install(wanted.as_deref().unwrap_or("<version in Cargo.lock>"))
+            ),
         ));
     };
     let have = String::from_utf8_lossy(&out.stdout);
     let have = have.split_whitespace().nth(1).unwrap_or("").to_string();
     match wanted {
-        Some(wanted) if wanted != have => Err(format!(
-            "wasm-bindgen CLI is {have} but Cargo.lock uses {wanted}: {}",
-            install(&wanted)
+        Some(wanted) if wanted != have => Err(Diagnostic::new(
+            Code::MISSING_TOOL,
+            format!(
+                "wasm-bindgen CLI is {have} but Cargo.lock uses {wanted}: {}",
+                install(&wanted)
+            ),
         )),
         _ => Ok(()),
     }
@@ -292,14 +326,18 @@ fn locked_version(package: &str) -> Option<String> {
     None
 }
 
-fn run_tool(cmd: &mut Command, name: &str) -> Result<(), String> {
+fn run_tool(cmd: &mut Command, name: &str) -> Result<(), Diagnostic> {
     let status = cmd
         .status()
-        .map_err(|err| format!("could not run {name}: {err}"))?;
+        .map_err(|err| format!("could not run {name}: {err}"))
+        .code(Code::MISSING_TOOL)?;
     if status.success() {
         Ok(())
     } else {
-        Err(format!("{name} failed ({status})"))
+        Err(Diagnostic::new(
+            Code::BUILD_FAILED,
+            format!("{name} failed ({status})"),
+        ))
     }
 }
 
@@ -310,18 +348,19 @@ pub fn which(name: &str) -> Option<PathBuf> {
         .find(|candidate| candidate.is_file())
 }
 
-fn file_size(dir: &Path, name: &'static str) -> Result<FileSize, String> {
-    let data = std::fs::read(dir.join(name)).map_err(|err| format!("reading {name}: {err}"))?;
+fn file_size(dir: &Path, name: &'static str) -> Result<FileSize, Diagnostic> {
+    let data = std::fs::read(dir.join(name))
+        .map_err(|err| format!("reading {name}: {err}"))
+        .code(Code::READ_FAILED)?;
     let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
-    gz.write_all(&data).map_err(|err| err.to_string())?;
-    let gzip = gz.finish().map_err(|err| err.to_string())?.len() as u64;
+    gz.write_all(&data).code(Code::READ_FAILED)?;
+    let gzip = gz.finish().code(Code::READ_FAILED)?.len() as u64;
     let mut br = Vec::new();
     let params = brotli::enc::BrotliEncoderParams {
         quality: 11,
         ..Default::default()
     };
-    brotli::BrotliCompress(&mut data.as_slice(), &mut br, &params)
-        .map_err(|err| err.to_string())?;
+    brotli::BrotliCompress(&mut data.as_slice(), &mut br, &params).code(Code::READ_FAILED)?;
     Ok(FileSize {
         name,
         bytes: data.len() as u64,

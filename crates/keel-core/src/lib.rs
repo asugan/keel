@@ -21,6 +21,7 @@
 //! first tick and the fields where they differ.
 
 mod clock;
+pub mod diag;
 mod error;
 pub mod input;
 pub mod replay;
@@ -30,6 +31,7 @@ mod sim;
 pub mod state;
 
 pub use clock::FixedClock;
+pub use diag::{Code, Diagnostic};
 pub use error::SimError;
 pub use input::{Action, ActionRef, Actions, Edge, Input, MAX_ACTIONS};
 pub use replay::{RecordedInput, Replay};

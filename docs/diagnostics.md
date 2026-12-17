@@ -1,0 +1,95 @@
+# Diagnostics, error codes and exit status
+
+Every Keel game (through `keel_app::launch`) and the `keel` command report failures the same way.
+
+## What a failed run prints
+
+- **stderr:** one line, `error[CODE]: message`. File errors name the file and line as `path:line:`. Where a name is probably a typo, the message suggests the closest one.
+- **stdout:** one JSON line, the run's report, with `"error_code"` and `"error"` (both `null` on success). A run that fails before it has a report prints `{"schema":1,"error_code":…,"error":…}`.
+- **exit status:** from the code's category (table below).
+
+```text
+$ mover --scenario walk.scenario
+error[E402]: walk.scenario:14: expected speed = 91 at tick 120, got 90
+$ echo $?
+1
+```
+
+Successful runs print nothing on stderr.
+
+## Exit status
+
+| Status | Codes | Meaning | What to do |
+| ---: | --- | --- | --- |
+| 0 | — | Success. | — |
+| 1 | `E4xx` | The game ran and a check failed: an expectation, a replay checkpoint, a panic. | Fix the game, or update the scenario or replay if the change is intended. |
+| 2 | `E1xx` | Bad command-line options. | Fix the command (`--help`). |
+| 3 | `E2xx`, `E3xx` | The game's declarations or an input file are invalid. | Fix the named file or declaration. |
+| 4 | `E5xx` | The environment failed: display, GPU, time, files, tools, browser. | The check did not run; fix the machine or retry. Not evidence about the game. |
+
+## JSON
+
+Reports start with `"schema":1`. Fields may be added without changing the number; it changes only when a field is removed, renamed or changes meaning. `keel web run` keeps the game's own report under `"report"` and reports the game's `error_code` as its own.
+
+## Verbose output
+
+`--verbose` (`-v`, or `verbose` in a page URL) adds `keel:` lines on stderr: what was loaded (seed, tick rate, settings, content), every failed expectation, the `--compare` result, checkpoints matched and the elapsed time; in a window also the GPU, surface, first-frame time and skipped frames. It also shows wgpu's warnings. `KEEL_LOG=info|debug|trace` shows more of wgpu's log, with or without `--verbose`. Stdout is unchanged. `keel web run -v` passes the game's notes through as `page log: keel: …` lines.
+
+## Codes
+
+Codes never change meaning. Messages may be reworded; match on the code, not the text. In Rust: `keel_core::Code` (`Code::EXPECT_FAILED`), `SimError::code()`, `Diagnostic`.
+
+### E1xx — usage (exit 2)
+
+| Code | Name | Meaning |
+| --- | --- | --- |
+| E101 | `UNKNOWN_OPTION` | An option, command or argument that does not exist. The closest option is suggested. |
+| E102 | `BAD_OPTION_VALUE` | An option without its value, or with one that does not parse (also an unknown `keel web build --example`). |
+| E103 | `OPTION_CONFLICT` | Options that cannot be used together (`--scenario` with `--replay`), are missing a required partner, or are not available here (files in a browser). |
+
+### E2xx — game definition (exit 3)
+
+| Code | Name | Meaning |
+| --- | --- | --- |
+| E201 | `TOO_MANY_ACTIONS` | More than 64 actions in `Simulation::ACTIONS`. |
+| E202 | `BAD_ACTION_NAME` | An empty action name or one with whitespace. |
+| E203 | `DUPLICATE_ACTION` | An action declared twice. |
+| E204 | `UNKNOWN_ACTION` | An action name the simulation does not declare: in a replay or scenario, a key binding or `Session::press`. |
+| E205 | `UNDECLARED_SETTING` | A setting read or passed that `Simulation::SETTINGS` does not declare. |
+| E206 | `BAD_SETTING` | A setting value that does not parse as the type the simulation reads. |
+| E207 | `PAST_TICK` | Input scheduled for a tick that has already run. |
+| E208 | `ZERO_TICK_RATE` | A tick rate of zero. |
+| E209 | `BUILD_FAILED` | `keel web build`: cargo, wasm-bindgen or wasm-opt failed. Compiler errors are on stderr above the line. |
+
+### E3xx — input files (exit 3)
+
+| Code | Name | Meaning |
+| --- | --- | --- |
+| E301 | `READ_FAILED` | A replay, scenario, `--compare` file or build output that cannot be read. |
+| E302 | `BAD_REPLAY` | A replay that does not parse. The line is named. |
+| E303 | `BAD_SCENARIO` | A scenario that does not parse, or an expectation that cannot be checked (unknown field, a group instead of a field, an incomparable value). |
+| E304 | `CONTENT_MISMATCH` | A replay recorded, or a scenario written, for another content revision than the one loaded. |
+| E305 | `INPUT_AFTER_END` | Replay input at or after the replay's last tick. |
+| E306 | `CHECK_AFTER_END` | A replay checkpoint after the replay's end. |
+| E307 | `UNKNOWN_FIELD` | A `--fields` name that matches no registered field or group. |
+
+### E4xx — a check failed (exit 1)
+
+| Code | Name | Meaning |
+| --- | --- | --- |
+| E401 | `DIVERGED` | Playing a replay or scenario back did not reproduce a `check` line: one of the ticks in the named range ran differently. Find the tick with `--compare`; if the change is intended, record again. |
+| E402 | `EXPECT_FAILED` | A scenario expectation did not hold, or the run ended before it was checked. The earliest failure is named; the report lists all of them. |
+| E403 | `PANICKED` | The simulation panicked. The message names the tick and the source location. A headless run with `--record` writes a replay that ends with that tick and reproduces the panic. |
+
+### E5xx — environment (exit 4)
+
+| Code | Name | Meaning |
+| --- | --- | --- |
+| E501 | `NO_DISPLAY` | No display (`DISPLAY`/`WAYLAND_DISPLAY`), or the event loop could not start or failed. |
+| E502 | `WINDOW_FAILED` | The window or canvas could not be created. |
+| E503 | `NO_ADAPTER` | No GPU adapter. Try `WGPU_ADAPTER_NAME=llvmpipe`, or a browser with WebGPU or WebGL2. |
+| E504 | `GPU_FAILED` | The GPU failed: device, surface, validation, memory or readback. |
+| E505 | `TIMED_OUT` | The frames, ticks or browser report did not arrive in time (`--timeout`). |
+| E506 | `WRITE_FAILED` | A replay, screenshot or build output could not be written. |
+| E507 | `MISSING_TOOL` | A required tool is missing or the wrong version: cargo, the wasm32 target, wasm-bindgen, Chrome. The message says how to install it. |
+| E508 | `BROWSER_FAILED` | The browser exited early, the page sent a bad report, or the local server could not start. |

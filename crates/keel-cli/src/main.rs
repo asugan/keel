@@ -7,7 +7,8 @@
 //! ```
 //!
 //! Every command prints one JSON line on stdout; progress and browser logs go
-//! to stderr. Exit codes: 0 success, 1 failure, 2 bad arguments.
+//! to stderr. A failure prints `error[CODE]: message` on stderr and exits
+//! with the code's status (see `keel_core::Code::exit_status`).
 
 mod args;
 mod build;
@@ -16,12 +17,24 @@ mod serve;
 
 use std::process::ExitCode;
 
-/// What a command prints on stdout, and whether it succeeded.
+use keel_core::{Code, Diagnostic};
+
+/// What a command prints on stdout, and why it failed, if it did.
 pub struct Output {
     pub json: serde_json::Value,
-    pub ok: bool,
+    pub error: Option<Diagnostic>,
 }
 
+/// Gives an error its code: `fs::write(..).code(Code::WRITE_FAILED)?`.
+pub trait Coded<T> {
+    fn code(self, code: Code) -> Result<T, Diagnostic>;
+}
+
+impl<T, E: std::fmt::Display> Coded<T> for Result<T, E> {
+    fn code(self, code: Code) -> Result<T, Diagnostic> {
+        self.map_err(|err| Diagnostic::new(code, err.to_string()))
+    }
+}
 const USAGE: &str = "\
 Usage: keel web <build|serve|run> [options]
 
@@ -49,6 +62,13 @@ keel web run      Build, open in headless Chrome, print the game's report
   --fields LIST         report these state fields at the end (e.g. box,speed)
   --headful             show the browser window
   --timeout SECS        give up after this long (default 60)
+  -v, --verbose         pass the game's keel: notes through to stderr
+
+Every command prints one JSON line on stdout (with \"schema\":1). A failure
+adds \"error_code\" and \"error\", prints error[CODE]: message on stderr and
+exits with 1 when a check failed (E4xx), 2 for bad arguments (E1xx), 3 for a
+bad game or input (E2xx, E3xx), 4 when the environment failed (E5xx). Codes
+are listed in docs/diagnostics.md.
 
 Environment: KEEL_CHROME overrides the Chrome/Chromium binary.
 Needs: rustup target wasm32-unknown-unknown, wasm-bindgen-cli matching the
@@ -62,32 +82,63 @@ fn main() -> ExitCode {
         .collect::<Vec<_>>()
         .as_slice()
     {
-        ["web", "build", rest @ ..] => args::BuildArgs::parse(rest).map(|a| build::command(&a)),
-        ["web", "serve", rest @ ..] => args::ServeArgs::parse(rest).map(|a| serve::command(&a)),
-        ["web", "run", rest @ ..] => args::RunArgs::parse(rest).map(|a| run::command(&a)),
+        ["web", "build", rest @ ..] => {
+            args::BuildArgs::parse(rest).and_then(|a| build::command(&a))
+        }
+        ["web", "serve", rest @ ..] => {
+            args::ServeArgs::parse(rest).and_then(|a| serve::command(&a))
+        }
+        ["web", "run", rest @ ..] => args::RunArgs::parse(rest).and_then(|a| run::command(&a)),
         [] | ["-h" | "--help" | "help", ..] | ["web"] | ["web", "-h" | "--help"] => {
             println!("{USAGE}");
             return ExitCode::SUCCESS;
         }
-        _ => Err(format!("unknown command: keel {}", args.join(" "))),
+        rest => {
+            let hint = match rest {
+                ["web", command, ..] => {
+                    keel_core::diag::suggest(command, ["build", "serve", "run"])
+                        .map_or_else(String::new, |s| format!("; did you mean \"web {s}\"?"))
+                }
+                _ => String::new(),
+            };
+            Err(Diagnostic::new(
+                Code::UNKNOWN_OPTION,
+                format!(
+                    "unknown command: keel {}{hint} (expected keel web build|serve|run)",
+                    args.join(" ")
+                ),
+            ))
+        }
     };
-    match result {
-        Ok(Ok(output)) => {
-            println!("{}", output.json);
-            if output.ok {
-                ExitCode::SUCCESS
+    let (mut json, error) = match result {
+        Ok(output) => (output.json, output.error),
+        Err(err) => (serde_json::json!({}), Some(err)),
+    };
+    // serde_json sorts the keys.
+    let mut out = serde_json::Map::new();
+    out.insert("schema".into(), 1.into());
+    if let serde_json::Value::Object(fields) = &mut json {
+        out.append(fields);
+    }
+    out.insert(
+        "error_code".into(),
+        error.as_ref().map(|e| e.code.to_string()).into(),
+    );
+    out.insert(
+        "error".into(),
+        error.as_ref().map(|e| e.message.clone()).into(),
+    );
+    println!("{}", serde_json::Value::Object(out));
+    match error {
+        None => ExitCode::SUCCESS,
+        Some(err) => {
+            let help = if err.code.exit_status() == 2 {
+                " (keel --help lists the options)"
             } else {
-                ExitCode::FAILURE
-            }
-        }
-        Ok(Err(err)) => {
-            eprintln!("error: {err}");
-            println!("{}", serde_json::json!({ "error": err }));
-            ExitCode::FAILURE
-        }
-        Err(err) => {
-            eprintln!("error: {err}\n\n{USAGE}");
-            ExitCode::from(2)
+                ""
+            };
+            eprintln!("{}{help}", err.line());
+            ExitCode::from(err.code.exit_status())
         }
     }
 }

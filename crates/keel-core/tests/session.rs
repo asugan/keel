@@ -138,7 +138,7 @@ fn settings_must_be_declared_and_valid() {
     let err = Session::<Walker>::new(SimConfig::new(0).with_setting("SPEDE", "1")).unwrap_err();
     assert_eq!(
         err.to_string(),
-        "undeclared setting \"SPEDE\" (declared: SPEED)"
+        "undeclared setting \"SPEDE\"; did you mean \"SPEED\"? (declared: SPEED)"
     );
 
     let err = Session::<Walker>::new(SimConfig::new(0).with_setting("SPEED", "fast")).unwrap_err();

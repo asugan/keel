@@ -3,6 +3,49 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use keel_core::{Code, Diagnostic};
+
+const BUILD_OPTIONS: &[&str] = &[
+    "--example",
+    "--bin",
+    "--package",
+    "--features",
+    "--no-default-features",
+    "--profile",
+    "--out",
+    "--title",
+];
+const RUN_OPTIONS: &[&str] = &[
+    "--skip-build",
+    "--frames",
+    "--screenshot",
+    "--size",
+    "--backend",
+    "--setting",
+    "--fields",
+    "--headful",
+    "--timeout",
+    "--verbose",
+];
+
+/// `unknown option "--x"`, with the closest of `options`.
+fn unknown<'a>(arg: &str, options: impl IntoIterator<Item = &'a str>) -> Diagnostic {
+    let hint = keel_core::diag::suggest(arg, options)
+        .map_or_else(String::new, |s| format!("; did you mean {s:?}?"));
+    Diagnostic::new(
+        Code::UNKNOWN_OPTION,
+        format!("unknown option {arg:?}{hint}"),
+    )
+}
+
+fn bad(message: impl Into<String>) -> Diagnostic {
+    Diagnostic::new(Code::BAD_OPTION_VALUE, message)
+}
+
+fn conflict(message: &str) -> Diagnostic {
+    Diagnostic::new(Code::OPTION_CONFLICT, message)
+}
+
 /// What to build and how.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct BuildArgs {
@@ -35,15 +78,17 @@ pub struct RunArgs {
     pub fields: Option<String>,
     pub headful: bool,
     pub timeout: Duration,
+    /// Pass `verbose` to the game, whose `keel:` notes then reach stderr.
+    pub verbose: bool,
 }
 
 impl BuildArgs {
-    pub fn parse(args: &[&str]) -> Result<Self, String> {
+    pub fn parse(args: &[&str]) -> Result<Self, Diagnostic> {
         let mut build = Self::new();
         let mut rest = args.iter().copied();
         while let Some(arg) = rest.next() {
             if !build.take(arg, &mut rest)? {
-                return Err(format!("unknown option {arg:?}"));
+                return Err(unknown(arg, BUILD_OPTIONS.iter().copied()));
             }
         }
         build.check()?;
@@ -62,11 +107,11 @@ impl BuildArgs {
         &mut self,
         arg: &str,
         rest: &mut impl Iterator<Item = &'a str>,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, Diagnostic> {
         let mut value = || {
             rest.next()
                 .map(str::to_string)
-                .ok_or_else(|| format!("{arg} needs a value"))
+                .ok_or_else(|| bad(format!("{arg} needs a value")))
         };
         match arg {
             "--example" => self.example = Some(value()?),
@@ -82,10 +127,10 @@ impl BuildArgs {
         Ok(true)
     }
 
-    fn check(&self) -> Result<(), String> {
+    fn check(&self) -> Result<(), Diagnostic> {
         match (&self.example, &self.bin) {
-            (None, None) => Err("say what to build: --example NAME or --bin NAME".into()),
-            (Some(_), Some(_)) => Err("--example and --bin are exclusive".into()),
+            (None, None) => Err(conflict("say what to build: --example NAME or --bin NAME")),
+            (Some(_), Some(_)) => Err(conflict("--example and --bin are exclusive")),
             _ => Ok(()),
         }
     }
@@ -100,32 +145,39 @@ impl BuildArgs {
 }
 
 impl ServeArgs {
-    pub fn parse(args: &[&str]) -> Result<Self, String> {
+    pub fn parse(args: &[&str]) -> Result<Self, Diagnostic> {
         let mut dir = None;
         let mut port = 8000;
         let mut rest = args.iter().copied();
         while let Some(arg) = rest.next() {
             match arg {
                 "--port" => {
-                    let v = rest.next().ok_or("--port needs a value")?;
+                    let v = rest.next().ok_or_else(|| bad("--port needs a value"))?;
                     port = v
                         .parse()
-                        .map_err(|_| format!("--port: invalid port {v:?}"))?;
+                        .map_err(|_| bad(format!("--port: invalid port {v:?}")))?;
                 }
-                _ if arg.starts_with('-') => return Err(format!("unknown option {arg:?}")),
+                _ if arg.starts_with('-') => return Err(unknown(arg, ["--port"])),
                 _ if dir.is_none() => dir = Some(PathBuf::from(arg)),
-                _ => return Err(format!("unexpected argument {arg:?}")),
+                _ => {
+                    return Err(Diagnostic::new(
+                        Code::UNKNOWN_OPTION,
+                        format!("unexpected argument {arg:?}"),
+                    ));
+                }
             }
         }
         Ok(Self {
-            dir: dir.ok_or("say which build to serve, e.g. target/keel-web/sprites")?,
+            dir: dir.ok_or_else(|| {
+                conflict("say which build to serve, e.g. target/keel-web/sprites")
+            })?,
             port,
         })
     }
 }
 
 impl RunArgs {
-    pub fn parse(args: &[&str]) -> Result<Self, String> {
+    pub fn parse(args: &[&str]) -> Result<Self, Diagnostic> {
         let mut run = Self {
             build: BuildArgs::new(),
             skip_build: false,
@@ -137,19 +189,23 @@ impl RunArgs {
             fields: None,
             headful: false,
             timeout: Duration::from_secs(60),
+            verbose: false,
         };
         let mut rest = args.iter().copied();
         while let Some(arg) = rest.next() {
             if run.build.take(arg, &mut rest)? {
                 continue;
             }
-            let mut value = || rest.next().ok_or_else(|| format!("{arg} needs a value"));
+            let mut value = || {
+                rest.next()
+                    .ok_or_else(|| bad(format!("{arg} needs a value")))
+            };
             match arg {
                 "--skip-build" => run.skip_build = true,
                 "--frames" => {
                     let v = value()?;
                     run.frames = v.parse().ok().filter(|&n| n > 0).ok_or_else(|| {
-                        format!("--frames: expected a positive number, got {v:?}")
+                        bad(format!("--frames: expected a positive number, got {v:?}"))
                     })?;
                 }
                 "--screenshot" => run.screenshot = Some(value()?.into()),
@@ -160,12 +216,14 @@ impl RunArgs {
                         (size.0 > 0 && size.1 > 0).then_some(size)
                     });
                     run.size =
-                        Some(parsed.ok_or_else(|| format!("--size expects WxH, got {v:?}"))?);
+                        Some(parsed.ok_or_else(|| bad(format!("--size expects WxH, got {v:?}")))?);
                 }
                 "--backend" => {
                     let v = value()?;
                     if !matches!(v, "webgpu" | "webgl2") {
-                        return Err(format!("--backend: expected webgpu or webgl2, got {v:?}"));
+                        return Err(bad(format!(
+                            "--backend: expected webgpu or webgl2, got {v:?}"
+                        )));
                     }
                     run.backend = Some(v.into());
                 }
@@ -175,22 +233,28 @@ impl RunArgs {
                         .split_once('=')
                         .filter(|(key, _)| key.starts_with(|c: char| c.is_ascii_uppercase()))
                         .ok_or_else(|| {
-                            format!("--setting expects KEY=VALUE with an upper-case KEY, got {v:?}")
+                            bad(format!(
+                                "--setting expects KEY=VALUE with an upper-case KEY, got {v:?}"
+                            ))
                         })?;
                     run.settings.push((key.into(), val.into()));
                 }
                 "--fields" => run.fields = Some(value()?.into()),
                 "--headful" => run.headful = true,
+                "-v" | "--verbose" => run.verbose = true,
                 "--timeout" => {
                     let v = value()?;
                     let secs: f64 = v
                         .parse()
                         .ok()
                         .filter(|s: &f64| *s > 0.0 && s.is_finite())
-                        .ok_or_else(|| format!("--timeout: expected seconds, got {v:?}"))?;
+                        .ok_or_else(|| bad(format!("--timeout: expected seconds, got {v:?}")))?;
                     run.timeout = Duration::from_secs_f64(secs);
                 }
-                _ => return Err(format!("unknown option {arg:?}")),
+                _ => {
+                    let options = BUILD_OPTIONS.iter().chain(RUN_OPTIONS).copied();
+                    return Err(unknown(arg, options));
+                }
             }
         }
         run.build.check()?;
@@ -217,12 +281,19 @@ impl RunArgs {
         if let Some(fields) = &self.fields {
             pairs.push(("fields".into(), fields.clone()));
         }
+        if self.verbose {
+            pairs.push(("verbose".into(), String::new()));
+        }
         // The page waits on the browser; the CLI enforces the timeout.
         pairs.push(("timeout".into(), self.timeout.as_secs_f64().to_string()));
         pairs.extend(self.settings.iter().cloned());
         let encoded: Vec<String> = pairs
             .iter()
-            .map(|(k, v)| format!("{}={}", encode(k), encode(v)))
+            .map(|(k, v)| match v.as_str() {
+                // A flag such as `verbose` has no value.
+                "" => encode(k),
+                v => format!("{}={}", encode(k), encode(v)),
+            })
             .collect();
         format!("?{}", encoded.join("&"))
     }
@@ -292,6 +363,19 @@ mod tests {
         for args in bad {
             assert!(RunArgs::parse(args).is_err(), "{args:?}");
         }
+        let err = RunArgs::parse(&["--example", "a", "--frame", "3"]).unwrap_err();
+        assert_eq!(err.code, Code::UNKNOWN_OPTION);
+        assert_eq!(
+            err.message,
+            "unknown option \"--frame\"; did you mean \"--frames\"?"
+        );
+        assert_eq!(
+            RunArgs::parse(&["--example", "a", "--frames", "0"])
+                .unwrap_err()
+                .code,
+            Code::BAD_OPTION_VALUE
+        );
+        assert_eq!(RunArgs::parse(&[]).unwrap_err().code, Code::OPTION_CONFLICT);
     }
 
     #[test]

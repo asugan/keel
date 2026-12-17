@@ -37,6 +37,11 @@ use crate::{Checkpoint, Edge, Session, SimConfig, SimError, Simulation};
 /// The format version this build writes and reads.
 const VERSION: &str = "1";
 
+/// First words of non-input lines; the last only in scenarios.
+const KEYWORDS: &[&str] = &[
+    "seed", "tick_hz", "ticks", "content", "setting", "check", "expect",
+];
+
 /// One input of a [`Replay`]: `edge` applied to `action` at the start of
 /// tick `tick`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -149,6 +154,7 @@ impl Replay {
             Err(SimError::ContentMismatch {
                 recorded: self.config.content().map(String::from),
                 current: current.map(String::from),
+                scenario: false,
             })
         }
     }
@@ -459,12 +465,14 @@ impl Parser {
                 self.settings.insert(name.into(), unescape(value)?);
             }
             other => {
-                let expect = match self.kind {
-                    Kind::Replay => "",
-                    Kind::Scenario => " expect,",
+                let (expect, keywords): (_, &[&str]) = match self.kind {
+                    Kind::Replay => ("", &KEYWORDS[..6]),
+                    Kind::Scenario => (" expect,", KEYWORDS),
                 };
+                let hint =
+                    crate::diag::did_you_mean(crate::diag::suggest(key, keywords.iter().copied()));
                 return Err(format!(
-                    "unknown line {other:?} (expected seed, tick_hz, ticks, content, \
+                    "unknown line {other:?}{hint} (expected seed, tick_hz, ticks, content, \
                      setting, check,{expect} or an input line such as \"60 +jump -left\")"
                 ));
             }
@@ -560,6 +568,35 @@ impl Parser {
         }
         self.last_tick = Some(tick);
         Ok(())
+    }
+}
+
+/// The line (from 1) of replay or scenario `text` that `err` is about: the
+/// line it carries, or else the first line that uses the unknown action,
+/// sets the undeclared or invalid setting or names the content revision.
+/// `None` if no line is to blame.
+pub fn locate(text: &str, err: &SimError) -> Option<usize> {
+    if let Some(line) = err.line() {
+        return Some(line);
+    }
+    let find = |matches: &dyn Fn(&[&str]) -> bool| {
+        text.lines().enumerate().find_map(|(i, line)| {
+            let words: Vec<&str> = line.split_whitespace().collect();
+            (!line.trim_start().starts_with('#') && matches(&words)).then_some(i + 1)
+        })
+    };
+    match err {
+        SimError::UnknownAction { name, .. } => find(&|words| {
+            words
+                .first()
+                .is_some_and(|w| w.starts_with(|c: char| c.is_ascii_digit()))
+                && words[1..].iter().any(|w| w.get(1..) == Some(name.as_str()))
+        }),
+        SimError::UndeclaredSetting { name, .. } | SimError::BadSetting { name, .. } => {
+            find(&|words| words.len() >= 2 && words[0] == "setting" && words[1] == name)
+        }
+        SimError::ContentMismatch { .. } => find(&|words| words.first() == Some(&"content")),
+        _ => None,
     }
 }
 

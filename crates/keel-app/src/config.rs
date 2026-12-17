@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use keel_core::{Code, Diagnostic};
 use keel_render::wgpu;
 
 /// How [`crate::run`] opens the window and when it stops.
@@ -53,6 +54,11 @@ pub struct Config {
     pub timeout: Option<Duration>,
     /// Print a JSON [`crate::RunReport`] line to stdout on exit.
     pub json: bool,
+    /// Describe the run on stderr as it goes (`keel: ...` lines: what was
+    /// loaded, checkpoints, every failure, the GPU, skipped frames) and
+    /// show wgpu's warnings. `KEEL_LOG=info|debug|trace` shows more of
+    /// wgpu's log.
+    pub verbose: bool,
     /// Restrict the GPU backends, e.g. to test the WebGL2 fallback in a
     /// browser that has WebGPU. `None` lets wgpu choose.
     pub backends: Option<wgpu::Backends>,
@@ -80,6 +86,7 @@ impl Config {
             screenshot: None,
             timeout: None,
             json: false,
+            verbose: false,
             backends: None,
             seed_given: false,
         }
@@ -106,9 +113,15 @@ Options:
   --timeout SECS     fail if the frames or ticks are not reached in time
                      (default 30 with --frames)
   --json             print a JSON report line on exit (implied by --frames and --ticks)
+  -v, --verbose      describe the run on stderr (keel: lines) and show wgpu warnings
   --backend NAMES    GPU backends to allow, comma-separated: vulkan, metal,
                      dx12, gl, webgpu, webgl2 (default: best available)
   -h, --help         show this help
+
+A failed run prints error[CODE]: message on stderr and its report on stdout
+(\"error_code\" and \"error\"), and exits with 1 when a check failed (E4xx),
+2 for a bad option (E1xx), 3 for a bad game or input file (E2xx, E3xx) and
+4 when the environment failed (E5xx). Codes: docs/diagnostics.md.
 
 In a browser, the same options come from the page URL without the leading
 dashes, e.g. ?frames=120&screenshot=shot.png&backend=webgl2 (except the
@@ -124,7 +137,8 @@ keel_app::setting).";
     }
 
     /// Applies the standard Keel options from the process arguments.
-    /// Exits the process with usage text on `--help` or a bad option.
+    /// Exits the process with usage text on `--help`; on a bad option,
+    /// prints the error (stderr) and its JSON (stdout) and exits with 2.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn parse_args(self) -> Self {
         match self.parse_from(std::env::args().skip(1)) {
@@ -133,34 +147,48 @@ keel_app::setting).";
                 println!("{}", Self::USAGE);
                 std::process::exit(0);
             }
-            Err(msg) => {
-                eprintln!("error: {msg}\n\n{}", Self::USAGE);
-                std::process::exit(2);
+            Err(err) => {
+                eprintln!("{} (--help lists the options)", err.line());
+                println!("{}", crate::report::error_json(&err));
+                std::process::exit(i32::from(err.code.exit_status()));
             }
         }
     }
 
     /// Applies options from `args`. `Ok(None)` means help was requested.
+    /// Errors are [`Code::UNKNOWN_OPTION`], [`Code::BAD_OPTION_VALUE`] or
+    /// [`Code::OPTION_CONFLICT`].
     pub fn parse_from(
+        self,
+        args: impl IntoIterator<Item = String>,
+    ) -> Result<Option<Self>, Diagnostic> {
+        self.parse_inner(args)
+            .map_err(|(code, message)| Diagnostic::new(code, message))
+    }
+
+    fn parse_inner(
         mut self,
         args: impl IntoIterator<Item = String>,
-    ) -> Result<Option<Self>, String> {
+    ) -> Result<Option<Self>, (Code, String)> {
         let mut args = args.into_iter();
         let mut seed_given = false;
         while let Some(arg) = args.next() {
-            let mut value = |name: &str| args.next().ok_or_else(|| format!("{name} needs a value"));
+            let mut value = |name: &str| {
+                args.next()
+                    .ok_or_else(|| (Code::BAD_OPTION_VALUE, format!("{name} needs a value")))
+            };
             match arg.as_str() {
                 "--frames" => {
                     let n: u64 = parse(&value("--frames")?, "--frames")?;
                     if n == 0 {
-                        return Err("--frames must be at least 1".into());
+                        return Err(bad("--frames must be at least 1"));
                     }
                     self.frames = Some(n);
                 }
                 "--ticks" => {
                     let n: u64 = parse(&value("--ticks")?, "--ticks")?;
                     if n == 0 {
-                        return Err("--ticks must be at least 1".into());
+                        return Err(bad("--ticks must be at least 1"));
                     }
                     self.ticks = Some(n);
                 }
@@ -177,7 +205,7 @@ keel_app::setting).";
                         .map(String::from)
                         .collect();
                     if self.fields.is_empty() {
-                        return Err("--fields needs at least one field name".into());
+                        return Err(bad("--fields needs at least one field name"));
                     }
                 }
                 "--replay" => self.replay = Some(value("--replay")?.into()),
@@ -188,59 +216,68 @@ keel_app::setting).";
                     let v = value("--size")?;
                     let (w, h) = v
                         .split_once('x')
-                        .ok_or_else(|| format!("--size expects WxH, got {v:?}"))?;
+                        .ok_or_else(|| bad(format!("--size expects WxH, got {v:?}")))?;
                     self.width = parse(w, "--size width")?;
                     self.height = parse(h, "--size height")?;
                     if self.width == 0 || self.height == 0 {
-                        return Err("--size must be non-zero".into());
+                        return Err(bad("--size must be non-zero"));
                     }
                 }
                 "--no-vsync" => self.vsync = false,
                 "--timeout" => {
                     let secs: f64 = parse(&value("--timeout")?, "--timeout")?;
                     if !(secs > 0.0 && secs.is_finite()) {
-                        return Err("--timeout must be a positive number of seconds".into());
+                        return Err(bad("--timeout must be a positive number of seconds"));
                     }
                     self.timeout = Some(Duration::from_secs_f64(secs));
                 }
                 "--json" => self.json = true,
+                "-v" | "--verbose" => self.verbose = true,
                 "--backend" => self.backends = Some(parse_backends(&value("--backend")?)?),
                 "-h" | "--help" => return Ok(None),
-                other => return Err(format!("unknown option {other:?}")),
+                other => {
+                    let hint = keel_core::diag::suggest(other, OPTIONS.iter().copied())
+                        .map_or_else(String::new, |s| format!("; did you mean {s:?}?"));
+                    return Err((
+                        Code::UNKNOWN_OPTION,
+                        format!("unknown option {other:?}{hint}"),
+                    ));
+                }
             }
         }
         if seed_given && self.replay.is_some() {
-            return Err("--seed cannot be combined with --replay: the replay sets the seed".into());
+            return Err(conflict(
+                "--seed cannot be combined with --replay: the replay sets the seed",
+            ));
         }
         self.seed_given = seed_given;
         let watching = self.frames.is_some() || self.screenshot.is_some();
         if self.scenario.is_some() {
             if self.replay.is_some() {
-                return Err("--scenario and --replay both supply the input; use one".into());
+                return Err(conflict(
+                    "--scenario and --replay both supply the input; use one",
+                ));
             }
             if self.ticks.is_some() {
-                return Err(
+                return Err(conflict(
                     "--scenario sets its own length; change its \"ticks\" line instead of \
-                     passing --ticks"
-                        .into(),
-                );
+                     passing --ticks",
+                ));
             }
             if watching {
-                return Err(
+                return Err(conflict(
                     "--scenario runs headless; to watch one, add --record PATH and \
-                            then run --replay PATH --frames N"
-                        .into(),
-                );
+                            then run --replay PATH --frames N",
+                ));
             }
             self.json = true;
             return Ok(Some(self));
         }
         if self.compare.is_some() && (watching || (self.ticks.is_none() && self.replay.is_none())) {
-            return Err(
+            return Err(conflict(
                 "--compare needs a headless run: --ticks N, --replay PATH or --scenario PATH, \
-                 without --frames or --screenshot"
-                    .into(),
-            );
+                 without --frames or --screenshot",
+            ));
         }
         if self.replay.is_some() && self.ticks.is_none() && !watching {
             self.json = true;
@@ -248,9 +285,10 @@ keel_app::setting).";
         }
         if self.ticks.is_some() {
             if self.frames.is_some() || self.screenshot.is_some() {
-                return Err("--ticks runs without a window; it cannot be combined with \
-                            --frames or --screenshot"
-                    .into());
+                return Err(conflict(
+                    "--ticks runs without a window; it cannot be combined with \
+                            --frames or --screenshot",
+                ));
             }
             self.json = true;
             return Ok(Some(self));
@@ -269,7 +307,7 @@ keel_app::setting).";
     /// `?frames=60&no-vsync&backend=webgl2`: each `key=value` becomes
     /// `--key value` and each bare `key` becomes `--key`. Keys starting with
     /// an upper-case letter are game settings and are skipped.
-    pub fn parse_query(self, query: &str) -> Result<Option<Self>, String> {
+    pub fn parse_query(self, query: &str) -> Result<Option<Self>, Diagnostic> {
         let mut args = Vec::new();
         for pair in query.trim_start_matches('?').split('&') {
             if pair.is_empty() || pair.starts_with(|c: char| c.is_ascii_uppercase()) {
@@ -279,18 +317,20 @@ keel_app::setting).";
                 Some((key, value)) => (key, Some(value)),
                 None => (pair, None),
             };
-            args.push(format!("--{}", percent_decode(key)?));
-            args.extend(value.map(percent_decode).transpose()?);
+            let decode =
+                |s: &str| percent_decode(s).map_err(|e| Diagnostic::new(Code::BAD_OPTION_VALUE, e));
+            args.push(format!("--{}", decode(key)?));
+            args.extend(value.map(decode).transpose()?);
         }
         let config = self.parse_from(args)?;
         if config.as_ref().is_some_and(|c| {
             c.record.is_some() || c.replay.is_some() || c.scenario.is_some() || c.compare.is_some()
         }) {
-            return Err(
+            return Err(Diagnostic::new(
+                Code::OPTION_CONFLICT,
                 "record, replay, scenario and compare need files; they do not work in a \
-                 browser yet"
-                    .into(),
-            );
+                 browser yet",
+            ));
         }
         Ok(config)
     }
@@ -319,7 +359,7 @@ pub(crate) fn percent_decode(s: &str) -> Result<String, String> {
     String::from_utf8(bytes).map_err(|_| format!("{s:?} is not UTF-8"))
 }
 
-fn parse_backends(list: &str) -> Result<wgpu::Backends, String> {
+fn parse_backends(list: &str) -> Result<wgpu::Backends, (Code, String)> {
     let mut backends = wgpu::Backends::empty();
     for name in list.split(',') {
         backends |= match name.trim().to_ascii_lowercase().as_str() {
@@ -329,27 +369,88 @@ fn parse_backends(list: &str) -> Result<wgpu::Backends, String> {
             "gl" | "gles" | "opengl" | "webgl" | "webgl2" => wgpu::Backends::GL,
             "webgpu" => wgpu::Backends::BROWSER_WEBGPU,
             other => {
-                return Err(format!(
+                return Err(bad(format!(
                     "--backend: unknown backend {other:?} \
                      (expected vulkan, metal, dx12, gl, webgpu or webgl2)"
-                ));
+                )));
             }
         };
     }
     Ok(backends)
 }
 
-fn parse<T: std::str::FromStr>(s: &str, name: &str) -> Result<T, String> {
+fn parse<T: std::str::FromStr>(s: &str, name: &str) -> Result<T, (Code, String)> {
     s.parse()
-        .map_err(|_| format!("{name}: invalid value {s:?}"))
+        .map_err(|_| bad(format!("{name}: invalid value {s:?}")))
 }
+
+fn bad(message: impl Into<String>) -> (Code, String) {
+    (Code::BAD_OPTION_VALUE, message.into())
+}
+
+fn conflict(message: &str) -> (Code, String) {
+    (Code::OPTION_CONFLICT, message.into())
+}
+
+/// Every option, for suggestions.
+const OPTIONS: &[&str] = &[
+    "--ticks",
+    "--seed",
+    "--record",
+    "--replay",
+    "--scenario",
+    "--compare",
+    "--fields",
+    "--frames",
+    "--screenshot",
+    "--size",
+    "--no-vsync",
+    "--timeout",
+    "--json",
+    "--verbose",
+    "--backend",
+    "--help",
+];
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn parse_args(args: &[&str]) -> Result<Option<Config>, String> {
-        Config::new("t").parse_from(args.iter().map(|s| s.to_string()))
+        Config::new("t")
+            .parse_from(args.iter().map(|s| s.to_string()))
+            .map_err(|e| e.message)
+    }
+
+    #[test]
+    fn errors_have_codes_and_suggestions() {
+        let code = |args: &[&str]| {
+            Config::new("t")
+                .parse_from(args.iter().map(|s| s.to_string()))
+                .unwrap_err()
+        };
+        let err = code(&["--tick", "5"]);
+        assert_eq!(err.code, Code::UNKNOWN_OPTION);
+        assert_eq!(
+            err.message,
+            "unknown option \"--tick\"; did you mean \"--ticks\"?"
+        );
+        assert_eq!(code(&["--bogus"]).message, "unknown option \"--bogus\"");
+        assert_eq!(code(&["--ticks", "x"]).code, Code::BAD_OPTION_VALUE);
+        assert_eq!(code(&["--ticks"]).code, Code::BAD_OPTION_VALUE);
+        assert_eq!(code(&["--backend", "glide"]).code, Code::BAD_OPTION_VALUE);
+        assert_eq!(
+            code(&["--ticks", "1", "--frames", "2"]).code,
+            Code::OPTION_CONFLICT
+        );
+        let err = Config::new("t").parse_query("scenario=a").unwrap_err();
+        assert_eq!(err.code, Code::OPTION_CONFLICT);
+        let c = Config::new("t")
+            .parse_query("ticks=1&verbose")
+            .unwrap()
+            .unwrap();
+        assert!(c.verbose);
+        assert!(parse_args(&["-v"]).unwrap().unwrap().verbose);
     }
 
     #[test]

@@ -304,8 +304,9 @@ fn playback_rejects_what_the_simulation_does_not_declare() {
     let err = Session::<Walker>::from_replay(&base.clone().press(1, "jmup")).unwrap_err();
     assert_eq!(
         err.to_string(),
-        "unknown action \"jmup\" (declared: left, right, jump)"
+        "unknown action \"jmup\"; did you mean \"jump\"? (declared: left, right, jump)"
     );
+    assert_eq!(err.code(), keel_core::Code::UNKNOWN_ACTION);
     let mut bad_setting = base.clone();
     bad_setting.config = bad_setting.config.with_setting("SPEDE", "1");
     assert!(matches!(
@@ -319,4 +320,33 @@ fn playback_rejects_what_the_simulation_does_not_declare() {
             ticks: 10
         }
     );
+}
+
+#[test]
+fn errors_are_located_in_the_replay_text() {
+    use keel_core::replay::locate;
+    let text = "keel-replay 1\nseed 0\ntick_hz 60\ncontent r1\nsetting SPEDE 2\nticks 10\n\
+                # 2 +jmup\n1 +left\n2 -left +jmup\n";
+    let replay: Replay = text.parse().unwrap();
+    let err = Session::<Walker>::from_replay(&replay).unwrap_err();
+    assert!(matches!(err, SimError::UndeclaredSetting { .. }), "{err}");
+    assert_eq!(locate(text, &err), Some(5));
+    let replay = replay.clone();
+    let mut no_setting = replay.clone();
+    no_setting.config = SimConfig::new(0).with_content("r1");
+    let err = Session::<Walker>::from_replay(&no_setting).unwrap_err();
+    assert_eq!(locate(text, &err), Some(9));
+    let err = replay.check_content(None).unwrap_err();
+    assert_eq!(err.code(), keel_core::Code::CONTENT_MISMATCH);
+    assert_eq!(locate(text, &err), Some(4));
+    let err = "keel-replay 1\nseed 0\ntick_hz 60\ntciks 3\n"
+        .parse::<Replay>()
+        .unwrap_err();
+    assert_eq!((err.line(), locate("", &err)), (Some(4), Some(4)));
+    assert!(
+        err.detail()
+            .starts_with("unknown line \"tciks\"; did you mean \"ticks\"?"),
+        "{err}"
+    );
+    assert_eq!(locate(text, &SimError::ZeroTickRate), None);
 }

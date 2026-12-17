@@ -1,7 +1,12 @@
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
-use keel_core::{Checkpoint, Difference, State, Value};
+use keel_core::{Checkpoint, Diagnostic, Difference, State, Value};
+
+/// The version of the report JSON, its first field (`"schema":1`). Fields
+/// may be added without changing it; it changes when a field is removed,
+/// renamed or changes meaning.
+pub const SCHEMA: u32 = 1;
 
 /// Summary of a run, printed as one JSON line for agents and CI.
 #[derive(Debug, Clone, PartialEq)]
@@ -49,8 +54,9 @@ pub struct RunReport {
     /// CPU time spent in update and render per frame.
     pub frame_cpu: FrameStats,
     pub screenshot: Option<PathBuf>,
-    /// Why the run did not finish normally, if it did not.
-    pub error: Option<String>,
+    /// Why the run did not finish normally, if it did not. In JSON:
+    /// `"error_code":"E402","error":"message"`.
+    pub error: Option<Diagnostic>,
 }
 
 /// Millisecond statistics over a set of frames.
@@ -88,7 +94,7 @@ impl FrameStats {
 impl RunReport {
     /// The report as a single line of JSON.
     pub fn to_json(&self) -> String {
-        let mut out = String::from("{");
+        let mut out = format!("{{\"schema\":{SCHEMA}");
         let field = |out: &mut String, name: &str| {
             if out.len() > 1 {
                 out.push(',');
@@ -157,8 +163,8 @@ impl RunReport {
                 path.as_ref().map(|p| p.to_string_lossy()).as_deref(),
             );
         }
-        field(&mut out, "error");
-        write_opt(&mut out, self.error.as_deref());
+        out.push(',');
+        write_error(&mut out, self.error.as_ref());
         out.push('}');
         out
     }
@@ -197,7 +203,9 @@ pub struct TickReport {
     pub scenario: Option<ScenarioReport>,
     /// The run compared against and the first difference (`--compare`).
     pub compare: Option<CompareReport>,
-    pub error: Option<String>,
+    /// Why the run failed, if it did. In JSON:
+    /// `"error_code":"E402","error":"message"`.
+    pub error: Option<Diagnostic>,
 }
 
 /// The expectations of a scenario run. In JSON:
@@ -230,7 +238,7 @@ impl TickReport {
         let mut out = String::new();
         let _ = write!(
             out,
-            "{{\"seed\":{},\"tick_hz\":{},\"content\":",
+            "{{\"schema\":{SCHEMA},\"seed\":{},\"tick_hz\":{},\"content\":",
             self.seed, self.tick_hz
         );
         write_opt(&mut out, self.content.as_deref());
@@ -297,8 +305,8 @@ impl TickReport {
             }
             out.push('}');
         }
-        out.push_str(",\"error\":");
-        write_opt(&mut out, self.error.as_deref());
+        out.push(',');
+        write_error(&mut out, self.error.as_ref());
         out.push('}');
         out
     }
@@ -385,12 +393,21 @@ fn write_opt(out: &mut String, s: Option<&str>) {
     }
 }
 
-/// `{"error": message}`, for runs that failed before they had a report.
-pub(crate) fn error_json(message: &str) -> String {
-    let mut json = String::from("{\"error\":");
-    write_str(&mut json, message);
+/// `{"schema":1,"error_code":"E101","error":"message"}`, for runs that
+/// failed before they had a report.
+pub(crate) fn error_json(error: &Diagnostic) -> String {
+    let mut json = format!("{{\"schema\":{SCHEMA},");
+    write_error(&mut json, Some(error));
     json.push('}');
     json
+}
+
+/// `"error_code":"E402","error":"message"`, or both `null`.
+fn write_error(out: &mut String, error: Option<&Diagnostic>) {
+    out.push_str("\"error_code\":");
+    write_opt(out, error.map(|e| e.code.to_string()).as_deref());
+    out.push_str(",\"error\":");
+    write_opt(out, error.map(|e| e.message.as_str()));
 }
 
 /// Writes `s` as a JSON string literal.
@@ -424,6 +441,15 @@ mod tests {
         assert_eq!(s.p95_ms, 95.0);
         assert_eq!(s.max_ms, 100.0);
         assert_eq!(FrameStats::from_samples(&[]), FrameStats::default());
+    }
+
+    #[test]
+    fn error_json_has_the_code() {
+        let err = Diagnostic::new(keel_core::Code::UNKNOWN_OPTION, "unknown option \"--x\"");
+        assert_eq!(
+            error_json(&err),
+            r#"{"schema":1,"error_code":"E101","error":"unknown option \"--x\""}"#
+        );
     }
 
     #[test]
@@ -465,17 +491,17 @@ mod tests {
             diverged_at: None,
             state: None,
             screenshot: None,
-            error: Some("boom".into()),
+            error: Some(Diagnostic::new(keel_core::Code::TIMED_OUT, "boom")),
         };
         let json = report.to_json();
-        assert!(json.starts_with("{\"adapter\":\"GPU \\\"X\\\"\","));
+        assert!(json.starts_with("{\"schema\":1,\"adapter\":\"GPU \\\"X\\\"\","));
         assert!(json.contains(",\"frames\":3,"));
         assert!(json.contains(",\"ticks\":3,\"seed\":7,\"tick_hz\":60,\"inputs\":2,"));
         assert!(json.contains(
             ",\"checkpoint\":\"00000000000000ab\",\"checks\":1,\"diverged_at\":null,\"state\":null,"
         ));
         assert!(json.contains(
-            ",\"replay\":\"in.replay\",\"record\":null,\"screenshot\":null,\"error\":\"boom\"}"
+            ",\"replay\":\"in.replay\",\"record\":null,\"screenshot\":null,\"error_code\":\"E505\",\"error\":\"boom\"}"
         ));
         assert!(!json.contains('\n'));
     }
@@ -535,7 +561,7 @@ mod tests {
         };
         assert_eq!(
             report.to_json(),
-            r#"{"seed":42,"tick_hz":60,"content":"rev-1","settings":{"A":"1","B":"x\"y"},"ticks":600,"inputs":4,"sim_seconds":10.000,"elapsed_ms":1.500,"checkpoint":null,"checks":0,"diverged_at":60,"state":null,"replay":null,"record":"out/run.replay","error":null}"#
+            r#"{"schema":1,"seed":42,"tick_hz":60,"content":"rev-1","settings":{"A":"1","B":"x\"y"},"ticks":600,"inputs":4,"sim_seconds":10.000,"elapsed_ms":1.500,"checkpoint":null,"checks":0,"diverged_at":60,"state":null,"replay":null,"record":"out/run.replay","error_code":null,"error":null}"#
         );
         let report = TickReport {
             scenario: Some(ScenarioReport {
@@ -559,7 +585,7 @@ mod tests {
             ..report
         };
         assert!(report.to_json().ends_with(
-            r#""record":"out/run.replay","scenario":{"path":"walk.scenario","expects":3,"passed":2,"failed_at":60,"failures":["line 9: expected x = \"a\" at tick 60, got \"b\""]},"compare":{"path":"walk.replay","first_difference":{"tick":41,"changes":["x: 82 -> 80"]}},"error":null}"#
+            r#""record":"out/run.replay","scenario":{"path":"walk.scenario","expects":3,"passed":2,"failed_at":60,"failures":["line 9: expected x = \"a\" at tick 60, got \"b\""]},"compare":{"path":"walk.replay","first_difference":{"tick":41,"changes":["x: 82 -> 80"]}},"error_code":null,"error":null}"#
         ));
         let report = TickReport {
             compare: Some(CompareReport {
@@ -569,10 +595,8 @@ mod tests {
             scenario: None,
             ..report
         };
-        assert!(
-            report
-                .to_json()
-                .ends_with(r#","compare":{"path":"a","first_difference":null},"error":null}"#)
-        );
+        assert!(report.to_json().ends_with(
+            r#","compare":{"path":"a","first_difference":null},"error_code":null,"error":null}"#
+        ));
     }
 }

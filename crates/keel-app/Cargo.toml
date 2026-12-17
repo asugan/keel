@@ -19,6 +19,7 @@ web-time = "1.1.0"
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen", "wayland-csd-adwaita-notitle"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+log = "0.4.35"
 pollster = "1.0.3"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
@@ -34,6 +35,10 @@ harness = false
 
 [[test]]
 name = "replay_window"
+harness = false
+
+[[test]]
+name = "exit_status"
 harness = false
 
 [lints]

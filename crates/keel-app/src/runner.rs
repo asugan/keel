@@ -1,8 +1,10 @@
 use std::fmt;
 use std::sync::Arc;
 
-use keel_core::{Action, ActionRef, FixedClock, Session};
-use keel_render::{FrameOutcome, Gpu, PendingImage, SkipReason, SurfaceOptions, WindowSurface};
+use keel_core::{Action, ActionRef, Code, Diagnostic, FixedClock, Session};
+use keel_render::{
+    FrameOutcome, Gpu, PendingImage, RenderError, SkipReason, SurfaceOptions, WindowSurface,
+};
 use web_time::Instant;
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
@@ -11,14 +13,39 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
 
+use crate::verbose::note;
 use crate::{Config, Context, Frame, FrameStats, Game, RunReport};
 
-/// A run that did not finish normally. `report` holds whatever was measured
-/// before the failure, if the window got that far.
+/// A run that did not finish normally, with its stable code (see
+/// [`keel_core::Code`]). `report` holds whatever was measured before the
+/// failure, if the window got that far.
 #[derive(Debug)]
 pub struct AppError {
+    pub code: Code,
     pub message: String,
     pub report: Option<Box<RunReport>>,
+}
+
+impl AppError {
+    /// The code and message, without the report.
+    pub fn diagnostic(&self) -> Diagnostic {
+        Diagnostic::new(self.code, self.message.clone())
+    }
+}
+
+/// `context: err`, with the code for what failed.
+fn render_error(context: &str, err: &RenderError) -> Diagnostic {
+    let code = match err {
+        RenderError::NoAdapter(_) => Code::NO_ADAPTER,
+        RenderError::Png(_) | RenderError::Io(_) => Code::WRITE_FAILED,
+        _ => Code::GPU_FAILED,
+    };
+    let message = if context.is_empty() {
+        err.to_string()
+    } else {
+        format!("{context}: {err}")
+    };
+    Diagnostic::new(code, message)
 }
 
 impl fmt::Display for AppError {
@@ -40,45 +67,51 @@ impl std::error::Error for AppError {}
 pub fn run<G: Game>(config: Config) -> Result<RunReport, AppError> {
     let started = Instant::now();
     let json = config.json;
-    let early = |message: String| {
+    crate::verbose::init_log(&config);
+    let early = |err: Diagnostic| {
         if json {
-            println!("{}", crate::report::error_json(&message));
+            println!("{}", crate::report::error_json(&err));
         }
         AppError {
-            message,
+            code: err.code,
+            message: err.message,
             report: None,
         }
     };
     if config.is_headless() {
-        return Err(early(
-            "--ticks, and --replay without --frames, run without a window: \
-             use run_ticks, or launch"
-                .into(),
-        ));
+        return Err(early(Diagnostic::new(
+            Code::OPTION_CONFLICT,
+            "--ticks, --scenario, and --replay without --frames, run without a window: \
+             use run_ticks, or launch",
+        )));
     }
     let mut runner = Runner::<G>::new(config, started).map_err(early)?;
     let event_loop = EventLoop::new().map_err(|err| {
-        early(match err {
-            winit::error::EventLoopError::RecreationAttempt => {
-                "could not start the event loop: winit allows only one per process, \
-                 so run each windowed test in its own binary"
-                    .into()
-            }
-            err => format!(
-                "could not start the event loop: {err}. Is there a display? \
-                 (DISPLAY or WAYLAND_DISPLAY must be set)"
-            ),
-        })
+        early(Diagnostic::new(
+            Code::NO_DISPLAY,
+            match err {
+                winit::error::EventLoopError::RecreationAttempt => {
+                    "could not start the event loop: winit allows only one per process, \
+                     so run each windowed test in its own binary"
+                        .into()
+                }
+                err => format!(
+                    "could not start the event loop: {err}. Is there a display? \
+                     (DISPLAY or WAYLAND_DISPLAY must be set)"
+                ),
+            },
+        ))
     })?;
 
     if let Err(err) = event_loop.run_app(&mut runner) {
-        runner
-            .error
-            .get_or_insert(format!("event loop failed: {err}"));
+        runner.error.get_or_insert(Diagnostic::new(
+            Code::NO_DISPLAY,
+            format!("event loop failed: {err}"),
+        ));
     }
     runner.finish();
     if let Some(path) = runner.config.record.clone() {
-        match crate::headless::save_replay(&runner.session, &path) {
+        match crate::headless::save_replay(&runner.session.replay(), &path) {
             Ok(()) => runner.recorded = Some(path),
             Err(err) => {
                 runner.error.get_or_insert(err);
@@ -92,8 +125,9 @@ pub fn run<G: Game>(config: Config) -> Result<RunReport, AppError> {
     }
     match runner.error {
         None => Ok(report.expect("a run without errors always has a report")),
-        Some(message) => Err(AppError {
-            message,
+        Some(err) => Err(AppError {
+            code: err.code,
+            message: err.message,
             report: report.map(Box::new),
         }),
     }
@@ -117,14 +151,17 @@ pub fn spawn<G: Game>(config: Config) {
     };
     match EventLoop::new() {
         Ok(event_loop) => event_loop.spawn_app(runner),
-        Err(err) => crate::web::report_error(&format!("could not start the event loop: {err}")),
+        Err(err) => crate::web::report_error(&Diagnostic::new(
+            Code::NO_DISPLAY,
+            format!("could not start the event loop: {err}"),
+        )),
     }
 }
 
 /// The GPU, created asynchronously in the browser and picked up by the next
 /// redraw.
 #[cfg(target_arch = "wasm32")]
-type GpuSlot = std::rc::Rc<std::cell::RefCell<Option<Result<(Gpu, WindowSurface), String>>>>;
+type GpuSlot = std::rc::Rc<std::cell::RefCell<Option<Result<(Gpu, WindowSurface), Diagnostic>>>>;
 
 struct Runner<G: Game> {
     config: Config,
@@ -151,7 +188,7 @@ struct Runner<G: Game> {
     /// The screenshot as PNG, handed to the page at the end (browser only).
     #[cfg(target_arch = "wasm32")]
     png: Option<Vec<u8>>,
-    error: Option<String>,
+    error: Option<Diagnostic>,
 }
 
 struct Running<G: Game> {
@@ -168,12 +205,14 @@ struct Running<G: Game> {
     intervals_ms: Vec<f64>,
     cpu_ms: Vec<f64>,
     screenshot: Option<std::path::PathBuf>,
+    /// Why the last frame was skipped, if it was (`--verbose` notes changes).
+    last_skip: Option<SkipReason>,
 }
 
 impl<G: Game> Runner<G> {
     /// Creates the simulation (or loads the replay) and checks the key
     /// bindings.
-    fn new(config: Config, started: Instant) -> Result<Self, String> {
+    fn new(config: Config, started: Instant) -> Result<Self, Diagnostic> {
         let crate::headless::Start {
             session, length, ..
         } = crate::headless::start_session::<G::Sim>(&config)?;
@@ -182,7 +221,9 @@ impl<G: Game> Runner<G> {
             .map(|&(key, name)| {
                 name.resolve(&session.actions())
                     .map(|action| (key, action))
-                    .map_err(|err| format!("bad key binding {key:?}: {err}"))
+                    .map_err(|err| {
+                        Diagnostic::from(err).context(format_args!("bad key binding {key:?}"))
+                    })
             })
             .collect::<Result<_, _>>()?;
         Ok(Self {
@@ -242,8 +283,8 @@ impl<G: Game> Runner<G> {
         }
     }
 
-    fn fail(&mut self, event_loop: &ActiveEventLoop, message: String) {
-        self.error.get_or_insert(message);
+    fn fail(&mut self, event_loop: &ActiveEventLoop, err: Diagnostic) {
+        self.error.get_or_insert(err);
         event_loop.exit();
     }
 
@@ -254,7 +295,7 @@ impl<G: Game> Runner<G> {
         }
     }
 
-    fn create_window(&self, event_loop: &ActiveEventLoop) -> Result<Arc<Window>, String> {
+    fn create_window(&self, event_loop: &ActiveEventLoop) -> Result<Arc<Window>, Diagnostic> {
         let mut attributes = Window::default_attributes()
             .with_title(self.config.title.clone())
             .with_resizable(self.config.frames.is_none());
@@ -272,11 +313,16 @@ impl<G: Game> Runner<G> {
         event_loop
             .create_window(attributes)
             .map(Arc::new)
-            .map_err(|err| format!("could not create window: {err}"))
+            .map_err(|err| {
+                Diagnostic::new(
+                    Code::WINDOW_FAILED,
+                    format!("could not create window: {err}"),
+                )
+            })
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    fn start(&mut self, event_loop: &ActiveEventLoop) -> Result<(), String> {
+    fn start(&mut self, event_loop: &ActiveEventLoop) -> Result<(), Diagnostic> {
         let window = self.create_window(event_loop)?;
         self.window = Some(window.clone());
         let size = window.inner_size();
@@ -287,21 +333,21 @@ impl<G: Game> Runner<G> {
             size.height,
             self.surface_options(),
         ))
-        .map_err(|err| err.to_string())?;
+        .map_err(|err| render_error("", &err))?;
         self.begin(gpu, surface)
     }
 
     /// Browsers cannot block on the GPU, so it is created in a task that
     /// fills `gpu_slot` and asks for a redraw; [`Runner::frame`] picks it up.
     #[cfg(target_arch = "wasm32")]
-    fn start(&mut self, event_loop: &ActiveEventLoop) -> Result<(), String> {
+    fn start(&mut self, event_loop: &ActiveEventLoop) -> Result<(), Diagnostic> {
         use winit::platform::web::WindowExtWebSys;
 
         let window = self.create_window(event_loop)?;
         self.window = Some(window.clone());
         let canvas = window
             .canvas()
-            .ok_or("the window has no canvas".to_string())?;
+            .ok_or_else(|| Diagnostic::new(Code::WINDOW_FAILED, "the window has no canvas"))?;
         let size = window.inner_size();
         let options = self.surface_options();
         let slot = self.gpu_slot.clone();
@@ -314,14 +360,14 @@ impl<G: Game> Runner<G> {
                 options,
             )
             .await
-            .map_err(|err| err.to_string());
+            .map_err(|err| render_error("", &err));
             *slot.borrow_mut() = Some(result);
             window.request_redraw();
         });
         Ok(())
     }
 
-    fn begin(&mut self, gpu: Gpu, mut surface: WindowSurface) -> Result<(), String> {
+    fn begin(&mut self, gpu: Gpu, mut surface: WindowSurface) -> Result<(), Diagnostic> {
         let window = self
             .window
             .as_ref()
@@ -330,6 +376,24 @@ impl<G: Game> Runner<G> {
         let size = window.inner_size();
         surface.resize(&gpu, size.width, size.height);
 
+        note(&self.config, || {
+            let a = gpu.adapter_summary();
+            let (w, h) = surface.size();
+            format!(
+                "GPU {} ({}, {}, driver {}), surface {:?} {w}x{h}, present {:?}; {}",
+                a.name,
+                a.backend,
+                a.device_type,
+                if a.driver.is_empty() {
+                    "unknown"
+                } else {
+                    &a.driver
+                },
+                surface.format(),
+                surface.present_mode(),
+                crate::headless::describe(self.session.config()),
+            )
+        });
         let game = G::new(
             &Context {
                 gpu: &gpu,
@@ -353,11 +417,12 @@ impl<G: Game> Runner<G> {
             intervals_ms: Vec::new(),
             cpu_ms: Vec::new(),
             screenshot: None,
+            last_skip: None,
         });
         Ok(())
     }
 
-    fn redraw(&mut self, event_loop: &ActiveEventLoop) -> Result<(), String> {
+    fn redraw(&mut self, event_loop: &ActiveEventLoop) -> Result<(), Diagnostic> {
         #[cfg(target_arch = "wasm32")]
         if self.state.is_none() {
             let ready = self.gpu_slot.borrow_mut().take();
@@ -373,7 +438,7 @@ impl<G: Game> Runner<G> {
         self.frame(event_loop)
     }
 
-    fn frame(&mut self, event_loop: &ActiveEventLoop) -> Result<(), String> {
+    fn frame(&mut self, event_loop: &ActiveEventLoop) -> Result<(), Diagnostic> {
         let (Some(state), Some(window)) = (self.state.as_mut(), self.window.as_ref()) else {
             return Ok(());
         };
@@ -411,12 +476,19 @@ impl<G: Game> Runner<G> {
         let outcome = state
             .surface
             .render(&state.gpu, clear, capture, |pass| game.render(pass))
-            .map_err(|err| err.to_string())?;
+            .map_err(|err| render_error("", &err))?;
         let presented_at = Instant::now();
 
         match outcome {
             FrameOutcome::Skipped(reason) => {
                 state.skipped += 1;
+                if state.last_skip != Some(reason) {
+                    state.last_skip = Some(reason);
+                    let frame = state.frames;
+                    note(&self.config, || {
+                        format!("skipping frames after frame {frame}: {reason:?}")
+                    });
+                }
                 if reason == SkipReason::ZeroSize {
                     // Wait for a Resized event instead of spinning.
                     return Ok(());
@@ -424,6 +496,7 @@ impl<G: Game> Runner<G> {
             }
             FrameOutcome::Presented | FrameOutcome::Captured(_) => {
                 state.frames += 1;
+                state.last_skip = None;
                 state
                     .cpu_ms
                     .push(presented_at.duration_since(now).as_secs_f64() * 1000.0);
@@ -435,6 +508,8 @@ impl<G: Game> Runner<G> {
                     state.startup_ms =
                         presented_at.duration_since(self.started).as_secs_f64() * 1000.0;
                     state.page_first_frame_ms = page_time_ms();
+                    let ms = state.startup_ms;
+                    note(&self.config, || format!("first frame after {ms:.1} ms"));
                 }
                 state.last_present = Some(presented_at);
 
@@ -455,7 +530,7 @@ impl<G: Game> Runner<G> {
 
     /// Saves (natively) or keeps (browser) the captured frame once its pixels
     /// are back, then ends the run. Captures only happen on the last frame.
-    fn finish_capture(&mut self, event_loop: &ActiveEventLoop) -> Result<(), String> {
+    fn finish_capture(&mut self, event_loop: &ActiveEventLoop) -> Result<(), Diagnostic> {
         let (Some(state), Some(pending)) = (self.state.as_mut(), self.capture.take()) else {
             return Ok(());
         };
@@ -470,7 +545,7 @@ impl<G: Game> Runner<G> {
             pending
                 .wait(&state.gpu)
                 .and_then(|image| image.save_png(&path))
-                .map_err(|err| format!("could not save screenshot: {err}"))?;
+                .map_err(|err| render_error("could not save screenshot", &err))?;
         }
         #[cfg(target_arch = "wasm32")]
         {
@@ -484,7 +559,7 @@ impl<G: Game> Runner<G> {
             let png = pending
                 .into_image()
                 .and_then(|image| image.encode_png())
-                .map_err(|err| format!("could not capture screenshot: {err}"))?;
+                .map_err(|err| render_error("could not capture screenshot", &err))?;
             self.png = Some(png);
         }
 
@@ -501,6 +576,21 @@ impl<G: Game> Runner<G> {
         if let Some(err) = error {
             self.error.get_or_insert(err);
         }
+        note(&self.config, || {
+            let (frames, skipped) = self
+                .state
+                .as_ref()
+                .map_or((0, 0), |s| (s.frames, s.skipped));
+            format!(
+                "presented {frames} frames, skipped {skipped}, ran {} ticks, {} checkpoints \
+                 matched{}",
+                self.session.tick(),
+                self.session.checkpoints_matched(),
+                self.error
+                    .as_ref()
+                    .map_or_else(String::new, |e| format!(", failed: {}", e.code))
+            )
+        });
     }
 
     fn report(&self) -> Option<RunReport> {
@@ -545,11 +635,8 @@ impl<G: Game> Runner<G> {
         if let Some(report) = self.report() {
             return report.to_json();
         }
-        crate::report::error_json(
-            self.error
-                .as_deref()
-                .unwrap_or("the run ended before it started"),
-        )
+        let ended = Diagnostic::new(Code::WINDOW_FAILED, "the run ended before it started");
+        crate::report::error_json(self.error.as_ref().unwrap_or(&ended))
     }
 }
 
@@ -627,9 +714,12 @@ impl<G: Game> ApplicationHandler for Runner<G> {
             };
             self.fail(
                 event_loop,
-                format!(
-                    "timed out after {:.1} s with {got}/{wanted} frames presented ({why})",
-                    timeout.as_secs_f64()
+                Diagnostic::new(
+                    Code::TIMED_OUT,
+                    format!(
+                        "timed out after {:.1} s with {got}/{wanted} frames presented ({why})",
+                        timeout.as_secs_f64()
+                    ),
                 ),
             );
         }

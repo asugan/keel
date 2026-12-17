@@ -6,8 +6,10 @@ use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Component, Path, PathBuf};
 use std::sync::mpsc::Sender;
 
-use crate::Output;
+use keel_core::{Code, Diagnostic};
+
 use crate::args::ServeArgs;
+use crate::{Coded, Output};
 
 /// Something the page sent back.
 #[derive(Debug)]
@@ -18,11 +20,14 @@ pub enum PageEvent {
     Report(String),
 }
 
-pub fn command(args: &ServeArgs) -> Result<Output, String> {
+pub fn command(args: &ServeArgs) -> Result<Output, Diagnostic> {
     if !args.dir.join("index.html").is_file() {
-        return Err(format!(
-            "{} has no index.html; run `keel web build` first",
-            args.dir.display()
+        return Err(Diagnostic::new(
+            Code::READ_FAILED,
+            format!(
+                "{} has no index.html; run `keel web build` first",
+                args.dir.display()
+            ),
         ));
     }
     let (tx, rx) = std::sync::mpsc::channel();
@@ -43,10 +48,11 @@ pub fn command(args: &ServeArgs) -> Result<Output, String> {
 
 /// Serves `dir` on 127.0.0.1:`port` (0 picks a free port) in a background
 /// thread and forwards what the page posts to `events`.
-pub fn start(dir: &Path, port: u16, events: Sender<PageEvent>) -> Result<SocketAddr, String> {
+pub fn start(dir: &Path, port: u16, events: Sender<PageEvent>) -> Result<SocketAddr, Diagnostic> {
     let listener = TcpListener::bind(("127.0.0.1", port))
-        .map_err(|err| format!("could not listen on port {port}: {err}"))?;
-    let addr = listener.local_addr().map_err(|err| err.to_string())?;
+        .map_err(|err| format!("could not listen on port {port}: {err}"))
+        .code(Code::BROWSER_FAILED)?;
+    let addr = listener.local_addr().code(Code::BROWSER_FAILED)?;
     let dir = dir.to_path_buf();
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {

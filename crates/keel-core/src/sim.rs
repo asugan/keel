@@ -93,6 +93,8 @@ impl Setup<'_> {
             self.errors.push(SimError::UndeclaredSetting {
                 name: name.into(),
                 declared: name_list(self.declared),
+                suggestion: crate::diag::suggest(name, self.declared.iter().copied())
+                    .map(String::from),
             });
             return default;
         }
@@ -235,6 +237,8 @@ impl<S: Simulation> Session<S> {
             return Err(SimError::UndeclaredSetting {
                 name: name.into(),
                 declared: name_list(S::SETTINGS),
+                suggestion: crate::diag::suggest(name, S::SETTINGS.iter().copied())
+                    .map(String::from),
             });
         }
         let mut rng = Rng::new(config.seed);
@@ -316,9 +320,22 @@ impl<S: Simulation> Session<S> {
         if checkpoints.last().map(|c| c.tick) != Some(self.tick) {
             checkpoints.push(self.checkpoint());
         }
+        self.replay_with(self.tick, checkpoints)
+    }
+
+    /// The replay of a run that stopped inside tick [`Session::tick`],
+    /// because the simulation panicked there: it runs up to and including
+    /// that tick, with the input applied at its start and the checkpoints
+    /// taken before it. Playing it back reproduces the panic. Unlike
+    /// [`Session::replay`] it does not read the (possibly broken) state.
+    pub fn replay_of_unfinished_tick(&self) -> Replay {
+        self.replay_with(self.tick + 1, self.checkpoints.clone())
+    }
+
+    fn replay_with(&self, ticks: u64, checkpoints: Vec<Checkpoint>) -> Replay {
         Replay {
             config: self.config.clone(),
-            ticks: self.tick,
+            ticks,
             checkpoints,
             inputs: self
                 .recorded
