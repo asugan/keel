@@ -55,8 +55,9 @@ mod web;
 pub use config::Config;
 pub use headless::{run_headless, run_ticks, sim_config};
 pub use keel_core::{
-    Change, Checkpoint, Code, Diagnostic, Difference, Divergence, Edge, Input, Inspector, Replay,
-    Rng, Scenario, Session, Setup, SheetData, SimConfig, Simulation, State, Tick, Value,
+    Change, Checkpoint, Circle, Code, Diagnostic, Difference, Divergence, Edge, Input, Inspector,
+    Rect, Replay, Rng, Scenario, Session, Setup, SheetData, SimConfig, Simulation, State, Tick,
+    Value, geom,
 };
 pub use keel_render::{
     Camera2d, Color, Draw, Filter, Gpu, Image, Painter, RenderError, Sprite, SpriteBatch,

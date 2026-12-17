@@ -32,8 +32,8 @@ keel image compare target/shot.png target/old.png --diff target/diff.png  # chan
 
 ## Rules
 
-- Game state and rules go in the simulation; the view only draws. Never read the clock or use unseeded randomness: use `tick.dt32()` and `tick.rng`.
+- Game state and rules go in the simulation; the view only draws. Never read the clock or use unseeded randomness: use `tick.dt32()` and `tick.rng`. Use `Circle`, `Rect` and `geom` instead of `f32::hypot`, `sin`, `cos` and `atan2`, which differ between desktop and browser.
 - Register every field later ticks depend on in `inspect`. Check behaviour by asserting on fields, not with prints.
 - Give each new behaviour a scenario, or a `Session` test in `src/sim.rs`, and add new scenario files to `keel.verify`. Scenario format: `keel-scenario 1`, optional `seed N` and `ticks N`, input lines `TICK +action -action`, and `expect TICKS FIELD OP VALUE [within T]` checked after that many ticks (`expect 76 score = 1`, `expect 0..=end player.y >= 0`).
 - Failures print `error[CODE]: file:line: message`. A failing expectation names the first failing tick. Use `--compare OTHER.scenario` to find where two runs first differ.
-- The API (drawing, text, cameras, sprite sheets, animation, tests) is in `{{keel}}/docs/api.md`; read it instead of Keel's source. Error codes: `{{keel}}/docs/diagnostics.md`.
+- The API (collision, drawing, text, cameras, sprite sheets, animation, tests) is in `{{keel}}/docs/api.md`; read it instead of Keel's source. Error codes: `{{keel}}/docs/diagnostics.md`.

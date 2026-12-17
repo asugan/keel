@@ -16,7 +16,7 @@
 
 use keel_app::{
     Clip, Color, Config, Context, Diagnostic, Draw, Frame, Game, Inspector, KeyCode, Setup,
-    Simulation, Tick, sheet,
+    Simulation, Tick, geom, sheet,
 };
 
 const FIELD: [f32; 2] = [160.0, 90.0];
@@ -47,11 +47,8 @@ impl Simulation for Mage {
 
     fn step(&mut self, tick: &mut Tick<'_>) {
         let input = tick.input;
-        let mut dir = [input.axis("left", "right"), input.axis("up", "down")];
-        let len = dir[0].hypot(dir[1]);
-        if len > 0.0 {
-            dir = [dir[0] / len, dir[1] / len];
-        }
+        // Length 1, so diagonals are not faster.
+        let dir = geom::normalize([input.axis("left", "right"), input.axis("up", "down")]);
         self.previous = self.position;
         for axis in 0..2 {
             let p = self.position[axis] + dir[axis] * SPEED * tick.dt32();
@@ -60,7 +57,7 @@ impl Simulation for Mage {
         if dir[0] != 0.0 {
             self.facing_left = dir[0] < 0.0;
         }
-        self.running_since = match (len > 0.0, self.running_since) {
+        self.running_since = match (dir != [0.0, 0.0], self.running_since) {
             (false, _) => None,
             (true, None) => Some(tick.index),
             (true, since) => since,

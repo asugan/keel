@@ -71,6 +71,56 @@ assert_eq!(session.state().get("player.x"), Some(&Value::F32(60.0)));
 assert_eq!(session.sim().x, 60.0);
 ```
 
+## Collision and geometry
+
+Points and vectors are `[f32; 2]`. `Circle` and `Rect` do hit tests; `geom` has the rest. Use them in simulation code instead of `f32::hypot`, `sin`, `cos` or `atan2`: those come from the platform's maths library and can differ in the last bit between desktop and browser, which breaks replays. Everything here gives the same bits everywhere.
+
+```rust
+use keel_app::{Circle, Rect, geom};
+
+struct Enemy { position: [f32; 2], hp: i32 }
+
+let arena = Rect::new([0.0, 30.0], [480.0, 240.0]);
+let mut player = [478.0, 100.0];
+let mut enemies = vec![
+    Enemy { position: [400.0, 100.0], hp: 10 },
+    Enemy { position: [476.0, 22.0], hp: 0 },
+];
+
+// Keep the player's 6-unit circle inside the arena.
+player = arena.keep_inside(Circle::new(player, 6.0));
+assert_eq!(player, [474.0, 100.0]);
+
+// The nearest living enemy; on a tie, the first in the list.
+let target = geom::nearest(
+    player,
+    enemies.iter().enumerate().filter(|(_, e)| e.hp > 0),
+    |(_, e)| e.position,
+);
+let (index, enemy) = target.unwrap();
+assert_eq!(index, 0);
+
+// A fireball 3 units across flies at it, 220 units per second.
+let velocity = geom::direction(player, enemy.position).map(|v| v * 220.0);
+assert_eq!(velocity, [-220.0, 0.0]);
+
+// Hit: overlapping circles (touching does not count).
+let fireball = Circle::new([407.0, 100.0], 3.0);
+if let Some(hit) = enemies.iter_mut().find(|e| Circle::new(e.position, 5.0).overlaps(&fireball)) {
+    hit.hp -= 10;
+}
+assert_eq!(enemies[0].hp, 0);
+
+// Pickup within 18 units, edge included.
+assert!(Circle::new(player, 18.0).contains([474.0, 118.0]));
+```
+
+- `Circle::new(center, radius)`: `overlaps(&other)` (distance less than the sum of the radii), `contains(point)` (edge included).
+- `Rect::new(position, size)`, `position` the top left corner like `Draw::rect`: `contains(point)` (top and left edges included, so neighbouring rectangles never share a point), `keep_inside(circle)` (the circle's centre moved inside), `center()`, `max()`.
+- `geom::nearest(from, items, |item| position)`: the nearest item, the first on a tie. Keep lists in spawn order to break ties by spawn order; `enumerate()` first to get the index back.
+- `geom::length(v)`, `distance(a, b)`, `distance_squared(a, b)`, `normalize(v)` (`[0, 0]` stays), `direction(from, to)` (a unit vector), `clamp_length(v, max)` (diagonal input at most 1), `move_towards(from, to, step)` (a chaser that stops on its target).
+- `geom::rotate(v, radians)` (clockwise on screen, e.g. a fan of shots `12f32.to_radians()` apart) and `geom::sin_cos(radians)`.
+
 ## Game
 
 ```rust,no_run

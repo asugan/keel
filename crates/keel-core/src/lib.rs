@@ -20,6 +20,10 @@
 //! [`Session::compare`] steps two sessions side by side and reports the
 //! first tick and the fields where they differ.
 //!
+//! [`geom`] has the maths game rules need: [`Circle`] and [`Rect`] hit
+//! tests, [`geom::nearest`], movement helpers and a [`geom::rotate`] that
+//! gives the same bits on every platform.
+//!
 //! [`SheetData`] reads and validates sprite sheet metadata (Aseprite's JSON
 //! Array export): frames, durations and named clips, timed in simulation
 //! milliseconds.
@@ -27,6 +31,7 @@
 mod clock;
 pub mod diag;
 mod error;
+pub mod geom;
 pub mod input;
 mod json;
 pub mod replay;
@@ -39,6 +44,7 @@ pub mod state;
 pub use clock::FixedClock;
 pub use diag::{Code, Diagnostic};
 pub use error::SimError;
+pub use geom::{Circle, Rect};
 pub use input::{Action, ActionRef, Actions, Edge, Input, MAX_ACTIONS};
 pub use replay::{RecordedInput, Replay};
 pub use rng::Rng;

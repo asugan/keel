@@ -2,7 +2,7 @@
 //! randomness. No window, GPU or wall clock, so it runs headless in tests
 //! and scenarios.
 
-use keel_app::{Inspector, Setup, Simulation, Tick};
+use keel_app::{Inspector, Setup, Simulation, Tick, geom};
 
 /// The playing field in world units; the view fits it to the window.
 pub const FIELD: [f32; 2] = [320.0, 180.0];
@@ -37,11 +37,8 @@ impl Simulation for World {
 
     fn step(&mut self, tick: &mut Tick<'_>) {
         let input = tick.input;
-        let mut dir = [input.axis("left", "right"), input.axis("up", "down")];
-        let len = dir[0].hypot(dir[1]);
-        if len > 0.0 {
-            dir = [dir[0] / len, dir[1] / len];
-        }
+        // Length 1, so diagonals are not faster.
+        let dir = geom::normalize([input.axis("left", "right"), input.axis("up", "down")]);
         self.previous = self.player;
         let half = PLAYER_SIZE / 2.0;
         for axis in 0..2 {
