@@ -47,7 +47,10 @@ pub struct Config {
     /// When set, the window is not resizable, so tiling window managers
     /// keep the requested size and screenshots are predictable.
     pub frames: Option<u64>,
-    /// Save the last frame as a PNG. Implies `frames` (default 60).
+    /// Save the last frame as a PNG. In a window it implies `frames`
+    /// (default 60). With `ticks` or `scenario` the game draws the state
+    /// after the last tick once, offscreen, at `width` × `height` pixels
+    /// (native only; needs a GPU but no display).
     pub screenshot: Option<PathBuf>,
     /// Give up if `frames` are not reached in this time. Default 30 s when
     /// `frames` is set, so an agent never waits on a hidden window forever.
@@ -107,8 +110,11 @@ Options:
   --fields LIST      report these state fields at the end, comma-separated
                      names or groups (e.g. player,score; * for all)
   --frames N         exit after N presented frames
-  --screenshot PATH  save the last frame as PNG (implies --frames 60)
-  --size WxH         window size in logical pixels (default 960x540)
+  --screenshot PATH  save the last frame as PNG (implies --frames 60); with
+                     --ticks or --scenario, draw the state after the last
+                     tick offscreen instead (no window; needs a GPU)
+  --size WxH         window size in logical pixels (default 960x540); the
+                     image size of a --ticks screenshot
   --no-vsync         present as fast as possible
   --timeout SECS     fail if the frames or ticks are not reached in time
                      (default 30 with --frames)
@@ -251,7 +257,10 @@ keel_app::setting).";
             ));
         }
         self.seed_given = seed_given;
-        let watching = self.frames.is_some() || self.screenshot.is_some();
+        // With --ticks or --scenario a screenshot is drawn offscreen after
+        // the run; otherwise it means watching in a window.
+        let offscreen = self.ticks.is_some() || self.scenario.is_some();
+        let watching = self.frames.is_some() || (self.screenshot.is_some() && !offscreen);
         if self.scenario.is_some() {
             if self.replay.is_some() {
                 return Err(conflict(
@@ -267,7 +276,8 @@ keel_app::setting).";
             if watching {
                 return Err(conflict(
                     "--scenario runs headless; to watch one, add --record PATH and \
-                            then run --replay PATH --frames N",
+                            then run --replay PATH --frames N (--screenshot PATH saves \
+                            the end of the scenario without a window)",
                 ));
             }
             self.json = true;
@@ -276,7 +286,7 @@ keel_app::setting).";
         if self.compare.is_some() && (watching || (self.ticks.is_none() && self.replay.is_none())) {
             return Err(conflict(
                 "--compare needs a headless run: --ticks N, --replay PATH or --scenario PATH, \
-                 without --frames or --screenshot",
+                 without --frames",
             ));
         }
         if self.replay.is_some() && self.ticks.is_none() && !watching {
@@ -284,10 +294,10 @@ keel_app::setting).";
             return Ok(Some(self));
         }
         if self.ticks.is_some() {
-            if self.frames.is_some() || self.screenshot.is_some() {
+            if self.frames.is_some() {
                 return Err(conflict(
-                    "--ticks runs without a window; it cannot be combined with \
-                            --frames or --screenshot",
+                    "--ticks runs without a window; it cannot be combined with --frames \
+                     (--screenshot PATH saves the state after the last tick)",
                 ));
             }
             self.json = true;
@@ -323,6 +333,15 @@ keel_app::setting).";
             args.extend(value.map(decode).transpose()?);
         }
         let config = self.parse_from(args)?;
+        if config
+            .as_ref()
+            .is_some_and(|c| c.is_headless() && c.screenshot.is_some())
+        {
+            return Err(Diagnostic::new(
+                Code::OPTION_CONFLICT,
+                "a screenshot after headless ticks does not work in a browser yet; use frames",
+            ));
+        }
         if config.as_ref().is_some_and(|c| {
             c.record.is_some() || c.replay.is_some() || c.scenario.is_some() || c.compare.is_some()
         }) {
@@ -499,7 +518,15 @@ mod tests {
         assert!(parse_args(&["--ticks", "0"]).is_err());
         assert!(parse_args(&["--seed", "-1"]).is_err());
         assert!(parse_args(&["--ticks", "5", "--frames", "5"]).is_err());
-        assert!(parse_args(&["--ticks", "5", "--screenshot", "a.png"]).is_err());
+        let c = parse_args(&["--ticks", "5", "--screenshot", "a.png"])
+            .unwrap()
+            .unwrap();
+        assert!(c.is_headless() && c.frames.is_none() && c.timeout.is_none());
+        assert!(
+            Config::new("t")
+                .parse_query("ticks=5&screenshot=a.png")
+                .is_err()
+        );
         let c = Config::new("t")
             .parse_query("ticks=9&seed=3")
             .unwrap()
@@ -570,7 +597,11 @@ mod tests {
         assert!(err(&["--scenario", "a", "--replay", "b"]).contains("use one"));
         assert!(err(&["--scenario", "a", "--ticks", "5"]).contains("\"ticks\" line"));
         assert!(err(&["--scenario", "a", "--frames", "5"]).contains("runs headless"));
-        assert!(err(&["--scenario", "a", "--screenshot", "a.png"]).contains("runs headless"));
+        assert!(err(&["--scenario", "a", "--frames", "5"]).contains("runs headless"));
+        let c = parse_args(&["--scenario", "a", "--screenshot", "a.png"])
+            .unwrap()
+            .unwrap();
+        assert!(c.is_headless() && c.frames.is_none());
         assert!(Config::new("t").parse_query("scenario=a").is_err());
     }
 

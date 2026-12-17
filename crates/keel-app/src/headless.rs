@@ -9,7 +9,7 @@ use keel_core::{Scenario, SimError};
 use web_time::Instant;
 
 use crate::verbose::{catch, note};
-use crate::{CompareReport, Config, ScenarioReport, TickReport};
+use crate::{CompareReport, Config, Game, ScenarioReport, TickReport};
 
 /// The simulation config for a run: seed and tick rate from `config`, its
 /// content revision, plus each setting `S` declares that is set
@@ -262,6 +262,53 @@ fn panicked(message: &str, when: impl std::fmt::Display) -> Diagnostic {
 /// With `config.json` the report is also printed to stdout as one JSON line
 /// (in a browser: logged and passed to `window.keelReport`).
 pub fn run_ticks<S: Simulation>(config: &Config) -> TickReport {
+    run_with::<S>(config, |_, _| {})
+}
+
+/// [`run_ticks`] for a game, plus `config.screenshot`: once the ticks have
+/// run (and unless the simulation panicked), `G` draws that state once,
+/// offscreen, at `config.width` × `config.height` pixels, and the image is
+/// saved as a PNG. Needs a GPU, not a display. The frame has `alpha` 1, so
+/// `Frame::lerp` gives the current state. The report adds `screenshot` and
+/// `adapter`; a failure to draw or save is the run's error unless it
+/// already failed. [`crate::launch`] runs this for `--ticks`, `--scenario`
+/// and headless `--replay`.
+pub fn run_headless<G: Game>(config: &Config) -> TickReport {
+    run_with::<G::Sim>(config, |session, report| {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(path) = &config.screenshot {
+            let shot =
+                crate::verbose::catch(|| crate::offscreen::screenshot::<G>(session, config, path))
+                    .unwrap_or_else(|panic| {
+                        Err(Diagnostic::new(
+                            Code::PANICKED,
+                            format!("the game panicked while drawing the screenshot: {panic}"),
+                        ))
+                    });
+            match shot {
+                Ok(adapter) => {
+                    note(config, || {
+                        format!("screenshot {} on {adapter}", path.display())
+                    });
+                    report.screenshot = Some(path.clone());
+                    report.adapter = Some(adapter);
+                }
+                Err(err) => {
+                    report.error.get_or_insert(err);
+                }
+            }
+        }
+        #[cfg(target_arch = "wasm32")]
+        let _ = (session, report);
+    })
+}
+
+/// [`run_ticks`] with `after` called on the finished session, before the
+/// report is printed. Not called if the simulation panicked.
+fn run_with<S: Simulation>(
+    config: &Config,
+    after: impl FnOnce(&Session<S>, &mut TickReport),
+) -> TickReport {
     let started = Instant::now();
     let mut report = TickReport {
         seed: config.seed,
@@ -280,6 +327,8 @@ pub fn run_ticks<S: Simulation>(config: &Config) -> TickReport {
         record: None,
         scenario: None,
         compare: None,
+        screenshot: None,
+        adapter: None,
         error: None,
     };
     let start = catch(|| {
@@ -288,7 +337,7 @@ pub fn run_ticks<S: Simulation>(config: &Config) -> TickReport {
     .unwrap_or_else(|panic| Err(panicked(&panic, "during setup")));
     match start {
         Err(err) => report.error = Some(err),
-        Ok((start, baseline)) => play(config, start, baseline, &mut report, started),
+        Ok((start, baseline)) => play(config, start, baseline, &mut report, started, after),
     }
     report.elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
     note(config, || {
@@ -321,6 +370,7 @@ fn play<S: Simulation>(
     mut baseline: Option<Session<S>>,
     report: &mut TickReport,
     started: Instant,
+    after: impl FnOnce(&Session<S>, &mut TickReport),
 ) {
     let Start {
         mut session,
@@ -459,4 +509,7 @@ fn play<S: Simulation>(
     report.ticks = session.tick();
     report.inputs = session.inputs_applied() as u64;
     report.sim_seconds = session.time();
+    if sane {
+        after(&session, report);
+    }
 }

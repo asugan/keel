@@ -203,6 +203,10 @@ pub struct TickReport {
     pub scenario: Option<ScenarioReport>,
     /// The run compared against and the first difference (`--compare`).
     pub compare: Option<CompareReport>,
+    /// The PNG of the last tick drawn offscreen (`--screenshot`), if saved.
+    pub screenshot: Option<PathBuf>,
+    /// The GPU that drew it.
+    pub adapter: Option<String>,
     /// Why the run failed, if it did. In JSON:
     /// `"error_code":"E402","error":"message"`.
     pub error: Option<Diagnostic>,
@@ -289,6 +293,12 @@ impl TickReport {
             out.push_str(",\"failures\":");
             write_strs(&mut out, scenario.failures.iter().map(String::as_str));
             out.push('}');
+        }
+        if let Some(path) = &self.screenshot {
+            out.push_str(",\"screenshot\":");
+            write_str(&mut out, &path.to_string_lossy());
+            out.push_str(",\"adapter\":");
+            write_opt(&mut out, self.adapter.as_deref());
         }
         if let Some(compare) = &self.compare {
             out.push_str(",\"compare\":{\"path\":");
@@ -557,6 +567,8 @@ mod tests {
             record: Some("out/run.replay".into()),
             scenario: None,
             compare: None,
+            screenshot: None,
+            adapter: None,
             error: None,
         };
         assert_eq!(
@@ -597,6 +609,15 @@ mod tests {
         };
         assert!(report.to_json().ends_with(
             r#","compare":{"path":"a","first_difference":null},"error_code":null,"error":null}"#
+        ));
+        let report = TickReport {
+            compare: None,
+            screenshot: Some("shot.png".into()),
+            adapter: Some("llvmpipe".into()),
+            ..report
+        };
+        assert!(report.to_json().ends_with(
+            r#""record":"out/run.replay","screenshot":"shot.png","adapter":"llvmpipe","error_code":null,"error":null}"#
         ));
     }
 }

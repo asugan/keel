@@ -24,7 +24,8 @@ keel verify
 cargo run -q -- --ticks 600 --fields player,score          # headless JSON report, no window or GPU
 cargo run -q -- --scenario scenarios/coin.scenario
 SPEED=200 cargo run -q -- --ticks 60 --fields speed        # a setting, without rebuilding
-cargo run -q -- --frames 60 --screenshot target/shot.png   # needs a display
+cargo run -q -- --ticks 60 --screenshot target/shot.png    # draws the state after tick 60; no window
+cargo run -q -- --scenario S --screenshot target/shot.png  # the end of a scenario, same
 keel web run --bin {{name}} --screenshot target/web.png    # headless Chrome
 ```
 

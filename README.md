@@ -165,6 +165,8 @@ cargo run -q -p keel-app --example mover -- --ticks 600 --seed 7 --fields box
 {"schema":1,"seed":7,"tick_hz":60,"content":null,"settings":{},"ticks":600,"inputs":0,"sim_seconds":10.000,"elapsed_ms":0.076,"checkpoint":"e3078d78a0bcbac4","checks":0,"diverged_at":null,"state":{"box.x":159.71283,"box.y":89.30365},"replay":null,"record":null,"error_code":null,"error":null}
 ```
 
+Add `--screenshot PATH` to `--ticks` or `--scenario` and the game draws the state after the last tick once, offscreen at `--size` pixels, and saves it: no window or display, only a GPU (llvmpipe works). The report gains `"screenshot"` and `"adapter"`. The image matches a window's and a browser's capture of the same state.
+
 `checkpoint` hashes the state after the last tick. A browser build reports the same checkpoint as a native one after the same number of ticks. This was checked with `mover` at 28, 58 and 60 ticks on WebGPU and WebGL2.
 
 In tests, drive a [`Session`](crates/keel-core/src/sim.rs) directly. Schedule input at exact ticks, run and assert on the state, by field or by name. Same seed and same input give identical state ([example](crates/keel-core/tests/session.rs)).

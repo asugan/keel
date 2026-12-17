@@ -43,6 +43,8 @@
 
 mod config;
 mod headless;
+#[cfg(not(target_arch = "wasm32"))]
+mod offscreen;
 mod report;
 mod runner;
 mod sheet;
@@ -51,7 +53,7 @@ mod verbose;
 mod web;
 
 pub use config::Config;
-pub use headless::{run_ticks, sim_config};
+pub use headless::{run_headless, run_ticks, sim_config};
 pub use keel_core::{
     Change, Checkpoint, Code, Diagnostic, Difference, Divergence, Edge, Input, Inspector, Replay,
     Rng, Scenario, Session, Setup, SheetData, SimConfig, Simulation, State, Tick, Value,
@@ -78,7 +80,9 @@ pub struct ApiReference;
 /// Runs `G` with the standard options applied: from the command line
 /// natively, from the page URL in a browser (failures go to the console and
 /// `window.keelReport`). With `--ticks`, `--scenario`, or `--replay` without
-/// `--frames`, only the simulation runs (see [`run_ticks`]).
+/// `--frames`, only the simulation runs (see [`run_ticks`]); with
+/// `--screenshot` too, the game then draws its state once offscreen (see
+/// [`run_headless`]).
 ///
 /// Natively a failed run prints `error[CODE]: message` on stderr, its JSON
 /// report on stdout, and exits with the code's status
@@ -89,7 +93,7 @@ pub fn launch<G: Game>(config: Config) {
     {
         let config = config.parse_args();
         let error = if config.is_headless() {
-            run_ticks::<G::Sim>(&config).error
+            run_headless::<G>(&config).error
         } else {
             let json = config.json;
             run::<G>(config).err().map(|err| {
@@ -111,7 +115,7 @@ pub fn launch<G: Game>(config: Config) {
         web::install_panic_hook();
         match config.parse_query(&web::query()) {
             Ok(Some(config)) if config.is_headless() => {
-                run_ticks::<G::Sim>(&config);
+                run_headless::<G>(&config);
             }
             Ok(Some(config)) => spawn::<G>(config),
             Ok(None) => web::report_error(&keel_core::Diagnostic::new(
