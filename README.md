@@ -142,7 +142,7 @@ The project has one scene, a player that walks into a coin. `src/sim.rs` holds t
 
 A game has two parts. The [`Simulation`](crates/keel-core/src/sim.rs) holds state and rules. It advances in fixed ticks, reads named input actions such as `"left"` or `"jump"`, and uses only the seeded generator it is given. It never touches a window or GPU, so it runs headless in tests. The [`Game`](crates/keel-app/src/lib.rs) draws the simulation once per displayed frame and maps keys to actions. Call `keel_app::launch` from the same entry point on native and web.
 
-Start with [mover](crates/keel-app/examples/mover.rs) for input and interpolation, [sprites](crates/keel-app/examples/sprites.rs) for a stress test with cameras, an atlas and text, or [triangle](crates/keel-app/examples/triangle.rs) for a custom wgpu pipeline.
+Start with [mover](crates/keel-app/examples/mover.rs) for input and interpolation, [mage](crates/keel-app/examples/mage.rs) for an animated sprite sheet exported from Aseprite, [sprites](crates/keel-app/examples/sprites.rs) for a stress test with cameras, an atlas and text, or [triangle](crates/keel-app/examples/triangle.rs) for a custom wgpu pipeline.
 
 | Item | Responsibility |
 | --- | --- |

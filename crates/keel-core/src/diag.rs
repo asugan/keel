@@ -8,8 +8,8 @@
 //! | Codes | Category | Exit |
 //! | --- | --- | ---: |
 //! | `E1xx` | command-line usage | 2 |
-//! | `E2xx` | game definition: actions, settings, the build | 3 |
-//! | `E3xx` | input files: replays, scenarios, state field names, `keel.verify`, bench tasks | 3 |
+//! | `E2xx` | game definition: actions, settings, asset names, the build | 3 |
+//! | `E3xx` | input files: replays, scenarios, state field names, sprite sheets, `keel.verify`, bench tasks | 3 |
 //! | `E4xx` | a check failed: an expectation, a checkpoint, a panic, acceptance | 1 |
 //! | `E5xx` | environment: display, GPU, time, files, tools, browser, agent | 4 |
 //!
@@ -17,8 +17,9 @@
 
 use std::fmt;
 
-/// A stable diagnostic code, shown as `E` and three digits (`E402`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+/// A stable diagnostic code, shown as `E` and three digits (`E402`), also
+/// in `Debug` output such as a failed `unwrap`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Code(u16);
 
 impl Code {
@@ -49,6 +50,8 @@ impl Code {
     pub const ZERO_TICK_RATE: Code = Code(208);
     /// The game does not build (`keel web build`).
     pub const BUILD_FAILED: Code = Code(209);
+    /// A sprite sheet or clip name the game's assets do not have.
+    pub const UNKNOWN_ASSET: Code = Code(210);
 
     /// A replay, scenario or build output that cannot be read.
     pub const READ_FAILED: Code = Code(301);
@@ -70,6 +73,9 @@ impl Code {
     pub const BAD_TASK: Code = Code(309);
     /// An agent session log that cannot be read as a trace.
     pub const BAD_SESSION: Code = Code(310);
+    /// An asset that does not load: an image that does not decode, or a
+    /// sprite sheet whose image or metadata is invalid.
+    pub const BAD_ASSET: Code = Code(311);
 
     /// A replay or scenario checkpoint did not match: the run diverged.
     pub const DIVERGED: Code = Code(401);
@@ -119,6 +125,7 @@ impl Code {
         Self::PAST_TICK,
         Self::ZERO_TICK_RATE,
         Self::BUILD_FAILED,
+        Self::UNKNOWN_ASSET,
         Self::READ_FAILED,
         Self::BAD_REPLAY,
         Self::BAD_SCENARIO,
@@ -129,6 +136,7 @@ impl Code {
         Self::BAD_VERIFY,
         Self::BAD_TASK,
         Self::BAD_SESSION,
+        Self::BAD_ASSET,
         Self::DIVERGED,
         Self::EXPECT_FAILED,
         Self::PANICKED,
@@ -173,6 +181,12 @@ impl Code {
 impl fmt::Display for Code {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "E{:03}", self.0)
+    }
+}
+
+impl fmt::Debug for Code {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, f)
     }
 }
 
@@ -276,6 +290,7 @@ mod tests {
             assert_eq!(Code::parse(&code.to_string()), Some(code));
         }
         assert_eq!(Code::EXPECT_FAILED.to_string(), "E402");
+        assert_eq!(format!("{:?}", Code::EXPECT_FAILED), "E402");
         assert_eq!(Code::parse("E999"), None);
         assert_eq!(Code::parse("402"), None);
     }

@@ -5,7 +5,8 @@
 //! when there is no display.
 
 use keel_app::{
-    Config, Context, Draw, Frame, Game, Inspector, Replay, Session, Setup, Simulation, Tick,
+    Config, Context, Diagnostic, Draw, Frame, Game, Inspector, Replay, Session, Setup, Simulation,
+    Tick,
 };
 
 /// Counts jumps; drawn as nothing.
@@ -28,8 +29,8 @@ struct JumpView;
 
 impl Game for JumpView {
     type Sim = Jumps;
-    fn new(_: &mut Context<'_>, _: &Jumps) -> Self {
-        JumpView
+    fn new(_: &mut Context<'_>, _: &Jumps) -> Result<Self, Diagnostic> {
+        Ok(JumpView)
     }
     fn draw(&mut self, _: &mut Draw<'_>, _: &Frame<'_, Jumps>) {}
 }

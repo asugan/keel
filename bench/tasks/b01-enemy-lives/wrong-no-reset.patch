@@ -93,7 +93,7 @@ index b836d54..48274de 100644
 +++ b/src/view.rs
 @@ -3,7 +3,7 @@
  
- use keel_app::{Color, Context, Draw, Frame, Game, KeyCode};
+ use keel_app::{Color, Context, Diagnostic, Draw, Frame, Game, KeyCode};
  
 -use crate::sim::{COIN_SIZE, FIELD, PLAYER_SIZE, World};
 +use crate::sim::{COIN_SIZE, ENEMY_SIZE, FIELD, PLAYER_SIZE, World};

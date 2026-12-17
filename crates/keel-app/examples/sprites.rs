@@ -28,8 +28,8 @@
 //! height. `--ticks` runs it alone, without a window, to time the simulation.
 
 use keel_app::{
-    Camera2d, Color, Config, Context, Draw, Filter, Frame, Game, Image, Inspector, Setup,
-    Simulation, Sprite, SpriteBatch, TextureId, Tick, wgpu,
+    Camera2d, Color, Config, Context, Diagnostic, Draw, Filter, Frame, Game, Image, Inspector,
+    Setup, Simulation, Sprite, SpriteBatch, TextureId, Tick, wgpu,
 };
 
 const WORLD: [f32; 2] = [960.0, 540.0];
@@ -227,7 +227,7 @@ impl Sprites {
 impl Game for Sprites {
     type Sim = World;
 
-    fn new(ctx: &mut Context<'_>, world: &World) -> Self {
+    fn new(ctx: &mut Context<'_>, world: &World) -> Result<Self, Diagnostic> {
         let setting = |name, default: &str| keel_app::setting(name).unwrap_or(default.into());
         let options = Options {
             camera: setting("KEEL_CAMERA", "fit"),
@@ -235,12 +235,8 @@ impl Game for Sprites {
             hud: setting("KEEL_HUD", "0") != "0",
             text: setting("KEEL_TEXT", "0").parse().unwrap_or(0),
         };
-        let balls = ctx
-            .add_texture(&ball_atlas(), Filter::Linear)
-            .expect("small texture");
-        let crates = ctx
-            .add_texture(&crate_texture(), Filter::Nearest)
-            .expect("small texture");
+        let balls = ctx.add_texture(&ball_atlas(), Filter::Linear)?;
+        let crates = ctx.add_texture(&crate_texture(), Filter::Nearest)?;
         let batch = (setting("KEEL_PATH", "draw") == "batch").then(|| {
             let mut batch = SpriteBatch::new(ctx.gpu(), ctx.surface_format());
             let mut add = |image: &Image, filter| {
@@ -260,12 +256,12 @@ impl Game for Sprites {
             if batch.is_some() { "batch" } else { "draw" }
         );
 
-        Self {
+        Ok(Self {
             options,
             balls_texture: balls,
             crate_texture: crates,
             batch,
-        }
+        })
     }
 
     fn draw(&mut self, d: &mut Draw<'_>, frame: &Frame<'_, World>) {

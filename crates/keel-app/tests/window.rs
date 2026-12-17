@@ -4,7 +4,7 @@
 //! winit needs the main thread, so this test runs without the libtest
 //! harness (`harness = false`). Skips when there is no display.
 
-use keel_app::{Color, Config, Context, Draw, Frame, Game, wgpu};
+use keel_app::{Color, Config, Context, Diagnostic, Draw, Frame, Game, wgpu};
 use keel_render::Image;
 use keel_render::debug::TrianglePipeline;
 
@@ -15,10 +15,10 @@ struct Triangle {
 impl Game for Triangle {
     type Sim = ();
 
-    fn new(ctx: &mut Context<'_>, _: &()) -> Self {
-        Self {
+    fn new(ctx: &mut Context<'_>, _: &()) -> Result<Self, Diagnostic> {
+        Ok(Self {
             pipeline: TrianglePipeline::new(ctx.gpu(), ctx.surface_format()),
-        }
+        })
     }
 
     fn draw(&mut self, d: &mut Draw<'_>, _: &Frame<'_, ()>) {

@@ -35,7 +35,7 @@ impl AppError {
 }
 
 /// `context: err`, with the code for what failed.
-fn render_error(context: &str, err: &RenderError) -> Diagnostic {
+pub(crate) fn render_error(context: &str, err: &RenderError) -> Diagnostic {
     let code = match err {
         RenderError::NoAdapter(_) => Code::NO_ADAPTER,
         RenderError::Png(_) | RenderError::Io(_) => Code::WRITE_FAILED,
@@ -399,13 +399,13 @@ impl<G: Game> Runner<G> {
         let mut painter = Painter::new(&gpu, surface.format());
         let game = G::new(
             &mut Context {
-                gpu: &gpu,
+                gpu: Some(&gpu),
                 surface_format: surface.format(),
                 size: surface.size(),
-                painter: &mut painter,
+                painter: Some(&mut painter),
             },
             self.session.sim(),
-        );
+        )?;
         window.request_redraw();
         self.state = Some(Running {
             gpu,
@@ -460,6 +460,7 @@ impl<G: Game> Runner<G> {
             sim: self.session.sim(),
             tick: self.session.tick(),
             alpha: state.clock.alpha(),
+            tick_hz: self.session.config().tick_hz,
         };
 
         let is_last = self.config.frames == Some(state.frames + 1);
@@ -471,10 +472,10 @@ impl<G: Game> Runner<G> {
                 .draw(&mut state.painter.begin(size.0, size.1), &frame);
             state.game.prepare(
                 &mut Context {
-                    gpu: &state.gpu,
+                    gpu: Some(&state.gpu),
                     surface_format: state.surface.format(),
                     size,
-                    painter: &mut state.painter,
+                    painter: Some(&mut state.painter),
                 },
                 &frame,
             );

@@ -4,7 +4,9 @@
 
 use std::process::Command;
 
-use keel_app::{Config, Context, Draw, Frame, Game, Inspector, Setup, Simulation, Tick};
+use keel_app::{
+    Config, Context, Diagnostic, Draw, Frame, Game, Inspector, Setup, Simulation, Tick,
+};
 
 /// Panics in tick `KEEL_TEST_PANIC_AT`, if set.
 struct Faulty {
@@ -39,8 +41,8 @@ struct View;
 
 impl Game for View {
     type Sim = Faulty;
-    fn new(_: &mut Context<'_>, _: &Faulty) -> Self {
-        View
+    fn new(_: &mut Context<'_>, _: &Faulty) -> Result<Self, Diagnostic> {
+        Ok(View)
     }
     fn draw(&mut self, _: &mut Draw<'_>, _: &Frame<'_, Faulty>) {}
 }

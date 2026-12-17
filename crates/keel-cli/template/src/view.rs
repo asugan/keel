@@ -1,7 +1,7 @@
 //! How the game looks: reads the simulation once per displayed frame and
 //! draws it. Maps keys to the simulation's actions. Changes no game state.
 
-use keel_app::{Color, Context, Draw, Frame, Game, KeyCode};
+use keel_app::{Color, Context, Diagnostic, Draw, Frame, Game, KeyCode};
 
 use crate::sim::{COIN_SIZE, FIELD, PLAYER_SIZE, World};
 
@@ -21,9 +21,12 @@ impl Game for View {
         (KeyCode::KeyS, "down"),
     ];
 
-    /// Load images here: `ctx.add_png(include_bytes!("../assets/x.png"), Filter::Nearest)`.
-    fn new(_: &mut Context<'_>, _: &World) -> Self {
-        View
+    /// Load sprite sheets here and look up their clips:
+    /// `let hero = ctx.add_sheet(keel_app::sheet!("hero"))?;` (assets/sprites/hero.png
+    /// and hero.json), then `hero.clip("run")?`. Draw with
+    /// `d.sprite(clip.sprite(frame.ms(), position))`.
+    fn new(_: &mut Context<'_>, _: &World) -> Result<Self, Diagnostic> {
+        Ok(View)
     }
 
     /// Back to front; later calls draw on top.
@@ -53,5 +56,15 @@ impl Game for View {
             8.0,
             Color::WHITE,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Creates the view without a window or GPU: sprite sheets load, clip
+    /// names and key bindings exist.
+    #[test]
+    fn view_loads() {
+        keel_app::check_game::<super::View>().unwrap();
     }
 }

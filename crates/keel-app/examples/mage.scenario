@@ -1,0 +1,15 @@
+keel-scenario 1
+# Run left for half a second, stop, then run right.
+# cargo run -q -p keel-app --example mage -- --scenario crates/keel-app/examples/mage.scenario
+ticks 90
+10 +left
+40 -left
+60 +right
+expect 0..=10 mage.running = false
+expect 11..=40 mage.running = true
+expect 11..=40 mage.running_since = 10
+expect 11..=60 mage.facing_left = true
+expect 41..=60 mage.running = false
+expect 40 mage.x = 56 within 0.01
+expect 61..=end mage.facing_left = false
+expect 61..=end mage.running_since = 60

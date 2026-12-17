@@ -14,15 +14,15 @@
 //! [`launch`] handles both:
 //!
 //! ```no_run
-//! use keel_app::{Color, Config, Context, Draw, Frame, Game};
+//! use keel_app::{Color, Config, Context, Diagnostic, Draw, Frame, Game};
 //!
 //! struct Hello;
 //!
 //! impl Game for Hello {
 //!     type Sim = ();
 //!
-//!     fn new(_: &mut Context<'_>, _: &()) -> Self {
-//!         Hello
+//!     fn new(_: &mut Context<'_>, _: &()) -> Result<Self, Diagnostic> {
+//!         Ok(Hello)
 //!     }
 //!
 //!     fn draw(&mut self, d: &mut Draw<'_>, frame: &Frame<'_, ()>) {
@@ -45,6 +45,7 @@ mod config;
 mod headless;
 mod report;
 mod runner;
+mod sheet;
 mod verbose;
 #[cfg(target_arch = "wasm32")]
 mod web;
@@ -53,7 +54,7 @@ pub use config::Config;
 pub use headless::{run_ticks, sim_config};
 pub use keel_core::{
     Change, Checkpoint, Code, Diagnostic, Difference, Divergence, Edge, Input, Inspector, Replay,
-    Rng, Scenario, Session, Setup, SimConfig, Simulation, State, Tick, Value,
+    Rng, Scenario, Session, Setup, SheetData, SimConfig, Simulation, State, Tick, Value,
 };
 pub use keel_render::{
     Camera2d, Color, Draw, Filter, Gpu, Image, Painter, RenderError, Sprite, SpriteBatch,
@@ -65,6 +66,7 @@ pub use runner::AppError;
 pub use runner::run;
 #[cfg(target_arch = "wasm32")]
 pub use runner::spawn;
+pub use sheet::{Clip, Sheet, SheetFile};
 pub use winit::keyboard::KeyCode;
 
 /// `docs/api.md`, whose Rust blocks run as doctests so the API reference
@@ -135,26 +137,63 @@ pub fn setting(name: &str) -> Option<String> {
 }
 
 /// What a game gets when it is created (and, in [`Game::prepare`], before
-/// each frame): textures to load, and the GPU for custom rendering.
+/// each frame): images and sprite sheets to load, and the GPU for custom
+/// rendering.
+///
+/// In [`check_game`] there is no GPU: images are decoded and checked but not
+/// uploaded, and [`gpu`](Self::gpu) panics.
 pub struct Context<'a> {
-    gpu: &'a Gpu,
+    gpu: Option<&'a Gpu>,
     surface_format: wgpu::TextureFormat,
     size: (u32, u32),
-    painter: &'a mut Painter,
+    painter: Option<&'a mut Painter>,
 }
+
+/// The largest image, on each side, that every GPU and browser loads.
+const PORTABLE_TEXTURE_SIZE: u32 = keel_core::sheet::MAX_SHEET_SIZE;
 
 impl Context<'_> {
     /// Uploads an image for [`Sprite`]s drawn with [`Draw::sprite`].
-    /// Fails if it is larger than the GPU allows (2048×2048 is safe
-    /// everywhere).
-    pub fn add_texture(&mut self, image: &Image, filter: Filter) -> Result<TextureId, RenderError> {
-        self.painter.add_texture(self.gpu, image, filter)
+    /// Fails (`E504`) if it is larger than the GPU allows; 2048×2048 is safe
+    /// everywhere.
+    pub fn add_texture(&mut self, image: &Image, filter: Filter) -> Result<TextureId, Diagnostic> {
+        let (w, h) = (image.width(), image.height());
+        match (self.gpu, self.painter.as_deref_mut()) {
+            (Some(gpu), Some(painter)) => painter
+                .add_texture(gpu, image, filter)
+                .map_err(|err| runner::render_error("", &err)),
+            _ if w > PORTABLE_TEXTURE_SIZE || h > PORTABLE_TEXTURE_SIZE => Err(Diagnostic::new(
+                Code::BAD_ASSET,
+                format!(
+                    "a {w}x{h} image is larger than {PORTABLE_TEXTURE_SIZE}x\
+                     {PORTABLE_TEXTURE_SIZE}, the largest every GPU and browser loads"
+                ),
+            )),
+            _ => TextureId::unloaded(w, h)
+                .ok_or_else(|| Diagnostic::new(Code::BAD_ASSET, "the image has no pixels")),
+        }
     }
 
     /// Decodes a PNG and uploads it, e.g.
-    /// `ctx.add_png(include_bytes!("../assets/hero.png"), Filter::Nearest)`.
-    pub fn add_png(&mut self, png: &[u8], filter: Filter) -> Result<TextureId, RenderError> {
-        self.add_texture(&Image::decode_png(png)?, filter)
+    /// `ctx.add_png(include_bytes!("../assets/hero.png"), Filter::Nearest)?`.
+    /// A PNG that does not decode is `E311`.
+    pub fn add_png(&mut self, png: &[u8], filter: Filter) -> Result<TextureId, Diagnostic> {
+        let image = Image::decode_png(png)
+            .map_err(|err| Diagnostic::new(Code::BAD_ASSET, err.to_string()))?;
+        self.add_texture(&image, filter)
+    }
+
+    /// Checks and uploads a sprite sheet embedded with [`sheet!`]:
+    /// `let mage = ctx.add_sheet(sheet!("mage"))?;` loads
+    /// `assets/sprites/mage.png` with `mage.json`, sampled
+    /// [`Filter::Nearest`]. A bad image or metadata is `E311`, naming the
+    /// file, line and field. Then look clips up with [`Sheet::clip`].
+    pub fn add_sheet(&mut self, file: SheetFile) -> Result<Sheet, Diagnostic> {
+        let (image, data) = file.load()?;
+        let texture = self
+            .add_texture(&image, Filter::Nearest)
+            .map_err(|err| err.context(file.png_path()))?;
+        Ok(Sheet::from_parts(texture, data))
     }
 
     /// Window size in physical pixels.
@@ -163,8 +202,13 @@ impl Context<'_> {
     }
 
     /// Advanced: the GPU, for pipelines of your own (see [`Game::render`]).
+    ///
+    /// # Panics
+    ///
+    /// In [`check_game`], which has no GPU.
     pub fn gpu(&self) -> &Gpu {
         self.gpu
+            .expect("check_game has no GPU: Context::gpu is only available in a real run")
     }
 
     /// Advanced: the format of the window surface; pipelines of your own
@@ -172,6 +216,38 @@ impl Context<'_> {
     pub fn surface_format(&self) -> wgpu::TextureFormat {
         self.surface_format
     }
+}
+
+/// Creates `G` as a run does at start, without a window or GPU, and returns
+/// the first failure: a key binding to an unknown action, an image or sprite
+/// sheet that does not load, a clip the game asks for that a sheet does not
+/// have. The simulation starts with seed 0 and default settings. Put it in a
+/// test so `cargo test` checks the game's assets:
+///
+/// ```ignore
+/// #[test]
+/// fn assets_load() {
+///     keel_app::check_game::<View>().unwrap();
+/// }
+/// ```
+///
+/// Images are decoded and checked against the 2048×2048 limit every GPU
+/// loads, not uploaded; [`Context::gpu`] panics.
+pub fn check_game<G: Game>() -> Result<(), Diagnostic> {
+    let session = Session::<G::Sim>::new(SimConfig::new(0))
+        .map_err(|err| Diagnostic::from(err).context("simulation setup failed"))?;
+    for &(key, name) in G::BINDINGS {
+        keel_core::ActionRef::resolve(name, &session.actions()).map_err(|err| {
+            Diagnostic::from(err).context(format_args!("bad key binding {key:?}"))
+        })?;
+    }
+    let mut ctx = Context {
+        gpu: None,
+        surface_format: wgpu::TextureFormat::Rgba8UnormSrgb,
+        size: (1280, 720),
+        painter: None,
+    };
+    G::new(&mut ctx, session.sim()).map(drop)
 }
 
 /// The simulation as of a displayed frame.
@@ -182,9 +258,26 @@ pub struct Frame<'a, S> {
     /// How far real time is between the last tick and the next one (0..1),
     /// for interpolating what is drawn.
     pub alpha: f64,
+    tick_hz: u32,
 }
 
 impl<S> Frame<'_, S> {
+    /// Simulation time in whole milliseconds: `tick * 1000 / ticks per
+    /// second`. For animations that loop for ever, e.g.
+    /// `clip.sprite(frame.ms(), at)`. The same tick always gives the same
+    /// value, however often it is drawn.
+    pub fn ms(&self) -> u64 {
+        ticks_to_ms(self.tick, self.tick_hz)
+    }
+
+    /// Simulation milliseconds since tick `start` (0 before it), for an
+    /// animation that starts at an event: store `tick.index` in the
+    /// simulation when it happens and draw
+    /// `clip.sprite(frame.ms_since(world.run_started), at)`.
+    pub fn ms_since(&self, start: u64) -> u64 {
+        ticks_to_ms(self.tick.saturating_sub(start), self.tick_hz)
+    }
+
     /// The point between `previous` (before the last tick) and `current`
     /// that matches this frame's real time, for smooth motion at any frame
     /// rate: `frame.lerp(world.previous, world.player)`.
@@ -192,6 +285,11 @@ impl<S> Frame<'_, S> {
         let t = self.alpha as f32;
         [0, 1].map(|i| previous[i] + (current[i] - previous[i]) * t)
     }
+}
+
+fn ticks_to_ms(ticks: u64, tick_hz: u32) -> u64 {
+    let ms = u128::from(ticks) * 1000 / u128::from(tick_hz.max(1));
+    u64::try_from(ms).unwrap_or(u64::MAX)
 }
 
 /// The presentation of a [`Simulation`], driven by [`run`].
@@ -208,15 +306,18 @@ pub trait Game: Sized + 'static {
     /// action names fail the run at start.
     const BINDINGS: &'static [(KeyCode, &'static str)] = &[];
 
-    /// Called once the window exists. Load textures here
-    /// ([`Context::add_png`]).
-    fn new(ctx: &mut Context<'_>, sim: &Self::Sim) -> Self;
+    /// Called once the window exists. Load images and sprite sheets here
+    /// ([`Context::add_sheet`], [`Context::add_png`]) and look up the clips
+    /// you draw ([`Sheet::clip`]). An error fails the run at start with its
+    /// code; [`check_game`] runs this without a GPU.
+    fn new(ctx: &mut Context<'_>, sim: &Self::Sim) -> Result<Self, Diagnostic>;
 
     /// Draws one frame from the simulation: [`Draw::clear`], a camera
     /// ([`Draw::fit`]), then rectangles, sprites and text, back to front.
     /// Runs once per displayed frame and must only draw: change no state
     /// that later frames depend on, and derive animation from
-    /// `frame.tick` ([`frame_at`]), not from a counter in the view.
+    /// simulation time ([`Frame::ms`], [`Clip::sprite`]), not from a counter
+    /// in the view.
     fn draw(&mut self, d: &mut Draw<'_>, frame: &Frame<'_, Self::Sim>);
 
     /// Advanced, for pipelines of your own: called after [`Game::draw`],
@@ -230,5 +331,22 @@ pub trait Game: Sized + 'static {
     /// as a screenshot (see `WindowSurface::render`), so draw only.
     fn render(&mut self, pass: &mut wgpu::RenderPass<'_>) {
         let _ = pass;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ticks_to_ms;
+
+    #[test]
+    fn ticks_become_whole_simulation_milliseconds() {
+        assert_eq!(ticks_to_ms(0, 60), 0);
+        assert_eq!(ticks_to_ms(1, 60), 16);
+        assert_eq!(ticks_to_ms(6, 60), 100);
+        assert_eq!(ticks_to_ms(10, 60), 166);
+        assert_eq!(ticks_to_ms(11, 60), 183);
+        assert_eq!(ticks_to_ms(36, 60), 600);
+        assert_eq!(ticks_to_ms(3, 30), 100);
+        assert_eq!(ticks_to_ms(u64::MAX, 1), u64::MAX);
     }
 }

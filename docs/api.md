@@ -81,7 +81,7 @@ assert_eq!(session.sim().x, 60.0);
 #     fn new(_: &mut Setup<'_>) -> Self { Self { player: [20.0; 2], previous: [20.0; 2], lives: 3 } }
 #     fn step(&mut self, _: &mut Tick<'_>) {}
 # }
-use keel_app::{Color, Context, Draw, Frame, Game, KeyCode};
+use keel_app::{Color, Context, Diagnostic, Draw, Frame, Game, KeyCode};
 
 const FIELD: [f32; 2] = [320.0, 180.0];
 
@@ -98,9 +98,10 @@ impl Game for View {
         (KeyCode::KeyD, "right"),
     ];
 
-    // Once, when the window exists: load textures here.
-    fn new(_: &mut Context<'_>, _: &World) -> Self {
-        View
+    // Once, when the window exists: load images and sprite sheets here.
+    // An error fails the run at start with its code.
+    fn new(_: &mut Context<'_>, _: &World) -> Result<Self, Diagnostic> {
+        Ok(View)
     }
 
     // Once per displayed frame, back to front.
@@ -120,7 +121,16 @@ fn main() {
 }
 ```
 
-`Frame`: `sim`, `tick` (ticks run so far), `alpha` (real time between the last tick and the next, `0..1`) and `lerp(previous, current)`, which uses `alpha` for smooth motion at any frame rate. `draw` runs once per displayed frame and must only draw: derive animation from `frame.tick`, not from a counter in the view.
+`Frame`: `sim`, `tick` (ticks run so far), `alpha` (real time between the last tick and the next, `0..1`) and `lerp(previous, current)`, which uses `alpha` for smooth motion at any frame rate. `ms()` is simulation time in whole milliseconds and `ms_since(tick)` the milliseconds since a tick, for [animation](#sprite-sheets-and-animation). `draw` runs once per displayed frame and must only draw: derive animation from simulation time, not from a counter in the view.
+
+Check that the view loads (images, sprite sheets, clip names, key bindings) without a window or GPU with a test; `keel new` projects have it in `src/view.rs`:
+
+```rust,ignore
+#[test]
+fn view_loads() {
+    keel_app::check_game::<View>().unwrap(); // Game::new with seed 0, no GPU
+}
+```
 
 ## Draw
 
@@ -131,7 +141,7 @@ fn main() {
 | `d.camera(Camera2d::new(center, viewport))` | Shows `viewport / zoom` world units around `center` (set `camera.zoom` to zoom). Same rule as `fit`. |
 | `d.visible()` | The window's corners in world units with the current camera, `(top_left, bottom_right)`. |
 | `d.rect(position, size, color)` | A solid rectangle; `position` is its top left corner. |
-| `d.sprite(sprite)` | A textured quad; see [Sprites](#sprites-sheets-and-animation). |
+| `d.sprite(sprite)` | A textured quad; see [Sprite sheets](#sprite-sheets-and-animation) and [Images](#images). |
 | `d.text(position, text, height, color)` | Text with its top left corner at `position`; returns the size it covers, `[width, height]`. |
 | `d.text_size(text, height)` | That size, without drawing. |
 
@@ -161,16 +171,67 @@ d.text([max[0] - width - 4.0, min[1] + 4.0], score, 8.0, Color::WHITE); // top r
 - The built-in 5×8 pixel font covers printable ASCII. Every other character shows as `�`. `\n` starts a new line; there is no wrapping.
 - Each character is `height * 5 / 8` wide; lines are `height` tall. Text is sharpest when `height` is a multiple of 8 window pixels after the camera: 8 with `fit([320.0, 180.0])` in a 1280×720 window is 32 pixels.
 
-## Sprites, sheets and animation
+## Sprite sheets and animation
+
+A sprite sheet is two files in `assets/sprites/`: `mage.png` and `mage.json`, exported together from Aseprite as **JSON Array** with tags (see [asset-pipeline.md](asset-pipeline.md); any tool that writes the same fields works). Each frame has a pixel rectangle and a duration in milliseconds; each tag is a named clip of consecutive frames, played forward and looped.
 
 ```rust
 # use keel_app::{Setup, Simulation, Tick};
-# pub struct World { pub player: [f32; 2], pub running: bool, pub facing_left: bool }
+# pub struct World { pub player: [f32; 2], pub running_since: Option<u64>, pub facing_left: bool }
 # impl Simulation for World {
-#     fn new(_: &mut Setup<'_>) -> Self { Self { player: [0.0; 2], running: true, facing_left: false } }
+#     fn new(_: &mut Setup<'_>) -> Self { Self { player: [0.0; 2], running_since: None, facing_left: false } }
 #     fn step(&mut self, _: &mut Tick<'_>) {}
 # }
-use keel_app::{Context, Draw, Filter, Frame, Game, Image, Sprite, TextureId, frame_at};
+use keel_app::{Clip, Context, Diagnostic, Draw, Frame, Game, sheet};
+
+pub struct View {
+    idle: Clip,
+    run: Clip,
+}
+
+impl Game for View {
+    type Sim = World;
+
+    fn new(ctx: &mut Context<'_>, _: &World) -> Result<Self, Diagnostic> {
+        // In a game: ctx.add_sheet(sheet!("mage"))?, from assets/sprites/mage.png and mage.json.
+        let mage = ctx.add_sheet(sheet!("mage", "examples/assets/sprites"))?;
+        Ok(View {
+            idle: mage.clip("idle")?,
+            run: mage.clip("run")?,
+        })
+    }
+
+    fn draw(&mut self, d: &mut Draw<'_>, frame: &Frame<'_, World>) {
+        let world = frame.sim;
+        d.fit([160.0, 90.0]);
+        let sprite = match world.running_since {
+            // From the run's first frame at the tick running started.
+            Some(tick) => self.run.sprite(frame.ms_since(tick), world.player),
+            None => self.idle.sprite(frame.ms(), world.player),
+        };
+        d.sprite(sprite.flip_x(world.facing_left)); // drawn facing right
+    }
+}
+```
+
+- `sheet!("mage")` embeds `assets/sprites/mage.png` and `mage.json` from the package (a missing file is a compile error); `sheet!("mage", "dir")` takes another directory. The name is the file stem.
+- `ctx.add_sheet(file)?` checks both files and uploads the image (`Filter::Nearest`). Bad metadata fails with `E311`, naming the file, line and field: a rectangle outside the image, a zero duration, a tag range past the last frame, … Sheets up to 2048×2048 load everywhere.
+- `sheet.clip("run")?` looks a clip up by its tag name. Do it in `new`: an unknown name fails the run at start with `E210`, the closest name and the list of clips. Also `sheet.name()`, `sheet.sprite(index, position)` for one frame by index, `sheet.data()` for frames and clips.
+- `clip.sprite(ms, position)` is the frame showing `ms` milliseconds into the clip, **centred** on `position`, one world unit per pixel. It is a `Sprite`, so `.flip_x(facing_left)` mirrors it in place, `.with_pivot([0.5, 1.0])` puts the bottom centre at `position`, and `.with_color` tints it.
+- Pass simulation time: `frame.ms()` (since the start) for a loop that never restarts, `frame.ms_since(tick)` to start a clip at an event. Store the tick in the simulation (`tick.index`); the view keeps no clocks. Drawing the same tick twice shows the same frame.
+- `clip.frame_at(ms)` is the index within the clip (from 0), `clip.sheet_frame_at(ms)` within the sheet, `clip.duration_ms()` one loop, `clip.len()` the frames.
+- Art timing is for drawing only; game rules never depend on it.
+
+### Images
+
+```rust
+# use keel_app::{Setup, Simulation, Tick};
+# pub struct World { pub player: [f32; 2] }
+# impl Simulation for World {
+#     fn new(_: &mut Setup<'_>) -> Self { Self { player: [0.0; 2] } }
+#     fn step(&mut self, _: &mut Tick<'_>) {}
+# }
+use keel_app::{Context, Diagnostic, Draw, Filter, Frame, Game, Image, Sprite, TextureId, frame_at};
 
 pub struct View {
     sheet: TextureId, // 16×16 frames side by side: 4 idle, then 4 running
@@ -179,37 +240,34 @@ pub struct View {
 impl Game for View {
     type Sim = World;
 
-    fn new(ctx: &mut Context<'_>, _: &World) -> Self {
-        // In a game: ctx.add_png(include_bytes!("../assets/hero.png"), Filter::Nearest)
+    fn new(ctx: &mut Context<'_>, _: &World) -> Result<Self, Diagnostic> {
+        // In a game: ctx.add_png(include_bytes!("../assets/hero.png"), Filter::Nearest)?
         let image = Image::from_rgba8(128, 16, vec![255; 128 * 16 * 4]);
-        let sheet = ctx.add_texture(&image, Filter::Nearest).expect("hero sheet");
-        View { sheet }
+        let sheet = ctx.add_texture(&image, Filter::Nearest)?;
+        Ok(View { sheet })
     }
 
     fn draw(&mut self, d: &mut Draw<'_>, frame: &Frame<'_, World>) {
-        let world = frame.sim;
         d.fit([320.0, 180.0]);
-        // 10 ticks per frame (6 fps at 60 ticks per second), 4 frames, looping.
-        let first = if world.running { 4 } else { 0 };
-        let index = first + frame_at(frame.tick, 10, 4);
+        // 10 ticks per frame, 4 frames, looping.
+        let index = 4 + frame_at(frame.tick, 10, 4);
         d.sprite(
-            Sprite::new(self.sheet, world.player, [16.0, 16.0])
+            Sprite::new(self.sheet, frame.sim.player, [16.0, 16.0])
                 .with_pivot([0.5, 1.0]) // position is the bottom centre
-                .with_region(index * 16, 0, 16, 16)
-                .flip_x(world.facing_left),
+                .with_region(index * 16, 0, 16, 16),
         );
     }
 }
 ```
 
-- `ctx.add_png(bytes, filter)` and `ctx.add_texture(&image, filter)` upload an image in `Game::new` and return a `TextureId`. Use `Filter::Nearest` for pixel art and `Filter::Linear` for smooth images. Images up to 2048×2048 load everywhere.
+- `ctx.add_png(bytes, filter)?` and `ctx.add_texture(&image, filter)?` upload an image in `Game::new` and return a `TextureId`. Use `Filter::Nearest` for pixel art and `Filter::Linear` for smooth images. Images up to 2048×2048 load everywhere. A PNG that does not decode is `E311`.
 - `Sprite::new(texture, position, size)` draws the whole texture with its top left corner at `position`. Change it with:
   - `.with_region(x, y, width, height)`: a pixel area of the texture, e.g. one frame of a sheet;
   - `.flip_x(bool)`, `.flip_y(bool)`: mirroring (they set it, they don't toggle);
   - `.with_pivot([px, py])`: the point placed at `position` and rotated around, as a fraction of the size;
   - `.with_rotation(radians)`: positive turns clockwise;
   - `.with_color(color)`: multiplies the texture.
-- `frame_at(ticks, ticks_per_frame, count)` is the frame to show `ticks` ticks after an animation started, looping: `0` for ticks `0..ticks_per_frame`, then `1`, … For an animation that starts at an event, pass `frame.tick - started_at`. `ticks_per_frame` 0 counts as 1; `count` 0 gives 0.
+- `frame_at(ticks, ticks_per_frame, count)` is the frame to show `ticks` ticks after an animation started, looping, for frames of equal length without a JSON file. `ticks_per_frame` 0 counts as 1; `count` 0 gives 0.
 - Sprites with the same texture drawn one after another share one draw call; rectangles and text share another.
 
 ## Colours

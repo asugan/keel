@@ -69,6 +69,7 @@ Codes never change meaning. Messages may be reworded; match on the code, not the
 | E207 | `PAST_TICK` | Input scheduled for a tick that has already run. |
 | E208 | `ZERO_TICK_RATE` | A tick rate of zero. |
 | E209 | `BUILD_FAILED` | `keel web build`: cargo, wasm-bindgen or wasm-opt failed. Compiler errors are on stderr above the line. |
+| E210 | `UNKNOWN_ASSET` | The game asks a sprite sheet for a clip it does not have (`sheet.clip("running")`). The message names the sheet's file, suggests the closest clip and lists them all. |
 
 ### E3xx — input files (exit 3)
 
@@ -84,6 +85,7 @@ Codes never change meaning. Messages may be reworded; match on the code, not the
 | E308 | `BAD_VERIFY` | `keel verify` found no `keel.verify` in the current directory or its parents, or the file does not parse. The line is named. |
 | E309 | `BAD_TASK` | A `keel bench` task directory without `prompt.md` or `accept.verify`, with an `accept.verify` or `project` file that does not parse, or whose `setup.patch` (or, for `keel bench check`, `reference.patch` or a `wrong-*.patch`) does not apply. `keel bench check` also needs a `reference.patch`. |
 | E310 | `BAD_SESSION` | An agent session log that `keel bench` cannot read as a trace: not JSON lines, no session header, or no session file at all. |
+| E311 | `BAD_ASSET` | An image or sprite sheet the game loads is invalid: a PNG that does not decode or is larger than 2048×2048, JSON that does not parse, or metadata outside the [export contract](asset-pipeline.md): an empty or out-of-bounds rectangle, a rotated or trimmed frame, a missing or zero duration, `meta.image` or `meta.size` not matching the PNG, a clip without a name, named twice, out of range or not played `forward`. The file, line and field are named. |
 
 ### E4xx — a check failed (exit 1)
 

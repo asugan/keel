@@ -8,7 +8,7 @@
 //! ```
 
 use keel_app::{
-    Color, Config, Context, Draw, Frame, Game, Inspector, Setup, Simulation, Tick, wgpu,
+    Color, Config, Context, Diagnostic, Draw, Frame, Game, Inspector, Setup, Simulation, Tick, wgpu,
 };
 use keel_render::debug::TrianglePipeline;
 
@@ -38,10 +38,10 @@ struct Triangle {
 impl Game for Triangle {
     type Sim = Clock;
 
-    fn new(ctx: &mut Context<'_>, _: &Clock) -> Self {
-        Self {
+    fn new(ctx: &mut Context<'_>, _: &Clock) -> Result<Self, Diagnostic> {
+        Ok(Self {
             pipeline: TrianglePipeline::new(ctx.gpu(), ctx.surface_format()),
-        }
+        })
     }
 
     fn draw(&mut self, d: &mut Draw<'_>, frame: &Frame<'_, Clock>) {

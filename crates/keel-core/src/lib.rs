@@ -19,14 +19,20 @@
 //! like a replay; a run reports the first tick each expectation fails at.
 //! [`Session::compare`] steps two sessions side by side and reports the
 //! first tick and the fields where they differ.
+//!
+//! [`SheetData`] reads and validates sprite sheet metadata (Aseprite's JSON
+//! Array export): frames, durations and named clips, timed in simulation
+//! milliseconds.
 
 mod clock;
 pub mod diag;
 mod error;
 pub mod input;
+mod json;
 pub mod replay;
 mod rng;
 pub mod scenario;
+pub mod sheet;
 mod sim;
 pub mod state;
 
@@ -37,5 +43,6 @@ pub use input::{Action, ActionRef, Actions, Edge, Input, MAX_ACTIONS};
 pub use replay::{RecordedInput, Replay};
 pub use rng::Rng;
 pub use scenario::{Expectations, Failure, Scenario};
+pub use sheet::{ClipRange, SheetData, SheetFrame};
 pub use sim::{Session, Setup, SimConfig, Simulation, Tick};
 pub use state::{Change, Checkpoint, Difference, Divergence, Inspector, State, Value};

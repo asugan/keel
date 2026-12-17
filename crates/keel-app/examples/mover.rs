@@ -18,7 +18,8 @@
 //! tick, so different seeds give different runs and equal seeds equal ones.
 
 use keel_app::{
-    Color, Config, Context, Draw, Frame, Game, Inspector, KeyCode, Setup, Simulation, Tick,
+    Color, Config, Context, Diagnostic, Draw, Frame, Game, Inspector, KeyCode, Setup, Simulation,
+    Tick,
 };
 
 const WORLD: [f32; 2] = [320.0, 180.0];
@@ -88,8 +89,8 @@ impl Game for View {
         (KeyCode::KeyS, "down"),
     ];
 
-    fn new(_: &mut Context<'_>, _: &Mover) -> Self {
-        View
+    fn new(_: &mut Context<'_>, _: &Mover) -> Result<Self, Diagnostic> {
+        Ok(View)
     }
 
     fn draw(&mut self, d: &mut Draw<'_>, frame: &Frame<'_, Mover>) {

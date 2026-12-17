@@ -19,6 +19,21 @@ impl TextureId {
     pub fn size(self) -> [u32; 2] {
         [self.width.into(), self.height.into()]
     }
+
+    /// An id for a texture of this size that no batch holds, for checking a
+    /// game's loading without a GPU (`keel_app::check_view`). Drawing it is
+    /// a bug. `None` if a side is 0 or above 65535.
+    #[doc(hidden)]
+    pub fn unloaded(width: u32, height: u32) -> Option<Self> {
+        let (Ok(width), Ok(height)) = (u16::try_from(width), u16::try_from(height)) else {
+            return None;
+        };
+        (width > 0 && height > 0).then_some(Self {
+            index: u32::MAX,
+            width,
+            height,
+        })
+    }
 }
 
 /// How a texture is sampled when it is drawn larger or smaller than its size.

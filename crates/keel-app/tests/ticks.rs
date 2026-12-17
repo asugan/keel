@@ -4,7 +4,8 @@
 use std::path::PathBuf;
 
 use keel_app::{
-    Config, Context, Draw, Frame, Game, Inspector, KeyCode, Setup, Simulation, Tick, Value,
+    Config, Context, Diagnostic, Draw, Frame, Game, Inspector, KeyCode, Setup, Simulation, Tick,
+    Value,
 };
 
 struct Counter {
@@ -458,8 +459,8 @@ fn rejects_a_wrong_key_binding_before_opening_a_window() {
     impl Game for BadBinding {
         type Sim = Counter;
         const BINDINGS: &'static [(KeyCode, &'static str)] = &[(KeyCode::Space, "jmup")];
-        fn new(_: &mut Context<'_>, _: &Counter) -> Self {
-            BadBinding
+        fn new(_: &mut Context<'_>, _: &Counter) -> Result<Self, Diagnostic> {
+            Ok(BadBinding)
         }
         fn draw(&mut self, _: &mut Draw<'_>, _: &Frame<'_, Counter>) {}
     }
@@ -476,8 +477,8 @@ fn windowed_run_refuses_ticks() {
     struct Plain;
     impl Game for Plain {
         type Sim = ();
-        fn new(_: &mut Context<'_>, _: &()) -> Self {
-            Plain
+        fn new(_: &mut Context<'_>, _: &()) -> Result<Self, Diagnostic> {
+            Ok(Plain)
         }
         fn draw(&mut self, _: &mut Draw<'_>, _: &Frame<'_, ()>) {}
     }
