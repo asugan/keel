@@ -13,6 +13,11 @@ pub struct Config {
     pub vsync: bool,
     /// Fixed simulation steps per second.
     pub update_hz: u32,
+    /// Seed for the simulation's generator ([`keel_core::SimConfig::seed`]).
+    pub seed: u64,
+    /// Run exactly this many simulation ticks without a window or GPU,
+    /// as fast as possible, and report (see [`crate::run_ticks`]).
+    pub ticks: Option<u64>,
     /// Exit after this many presented frames. `None` runs until closed.
     /// When set, the window is not resizable, so tiling window managers
     /// keep the requested size and screenshots are predictable.
@@ -37,6 +42,8 @@ impl Config {
             height: 540,
             vsync: true,
             update_hz: 60,
+            seed: 0,
+            ticks: None,
             frames: None,
             screenshot: None,
             timeout: None,
@@ -47,12 +54,15 @@ impl Config {
 
     pub const USAGE: &str = "\
 Options:
+  --ticks N          run N simulation ticks headless (no window, no GPU), report, exit
+  --seed N           seed for the simulation (default 0)
   --frames N         exit after N presented frames
   --screenshot PATH  save the last frame as PNG (implies --frames 60)
   --size WxH         window size in logical pixels (default 960x540)
   --no-vsync         present as fast as possible
-  --timeout SECS     fail if the frames are not reached in time (default 30 with --frames)
-  --json             print a JSON report line on exit (implied by --frames)
+  --timeout SECS     fail if the frames or ticks are not reached in time
+                     (default 30 with --frames)
+  --json             print a JSON report line on exit (implied by --frames and --ticks)
   --backend NAMES    GPU backends to allow, comma-separated: vulkan, metal,
                      dx12, gl, webgpu, webgl2 (default: best available)
   -h, --help         show this help
@@ -94,6 +104,14 @@ keys are game settings (see keel_app::setting).";
                     }
                     self.frames = Some(n);
                 }
+                "--ticks" => {
+                    let n: u64 = parse(&value("--ticks")?, "--ticks")?;
+                    if n == 0 {
+                        return Err("--ticks must be at least 1".into());
+                    }
+                    self.ticks = Some(n);
+                }
+                "--seed" => self.seed = parse(&value("--seed")?, "--seed")?,
                 "--screenshot" => self.screenshot = Some(value("--screenshot")?.into()),
                 "--size" => {
                     let v = value("--size")?;
@@ -119,6 +137,15 @@ keys are game settings (see keel_app::setting).";
                 "-h" | "--help" => return Ok(None),
                 other => return Err(format!("unknown option {other:?}")),
             }
+        }
+        if self.ticks.is_some() {
+            if self.frames.is_some() || self.screenshot.is_some() {
+                return Err("--ticks runs without a window; it cannot be combined with \
+                            --frames or --screenshot"
+                    .into());
+            }
+            self.json = true;
+            return Ok(Some(self));
         }
         if self.screenshot.is_some() && self.frames.is_none() {
             self.frames = Some(60);
@@ -238,6 +265,27 @@ mod tests {
         assert_eq!((c.width, c.height), (320, 200));
         assert!(!c.vsync);
         assert_eq!(c.timeout, Some(Duration::from_millis(2500)));
+    }
+
+    #[test]
+    fn ticks_run_headless() {
+        let c = parse_args(&["--ticks", "600", "--seed", "42"])
+            .unwrap()
+            .unwrap();
+        assert_eq!(c.ticks, Some(600));
+        assert_eq!(c.seed, 42);
+        assert!(c.json);
+        assert_eq!(c.timeout, None);
+        assert_eq!(c.frames, None);
+        assert!(parse_args(&["--ticks", "0"]).is_err());
+        assert!(parse_args(&["--seed", "-1"]).is_err());
+        assert!(parse_args(&["--ticks", "5", "--frames", "5"]).is_err());
+        assert!(parse_args(&["--ticks", "5", "--screenshot", "a.png"]).is_err());
+        let c = Config::new("t")
+            .parse_query("ticks=9&seed=3")
+            .unwrap()
+            .unwrap();
+        assert_eq!((c.ticks, c.seed), (Some(9), 3));
     }
 
     #[test]

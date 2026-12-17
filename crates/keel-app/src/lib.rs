@@ -1,18 +1,22 @@
 //! Window, event loop and game loop for the Keel engine.
 //!
-//! Implement [`Game`] and call [`run`]. Simulation runs at a fixed rate
-//! ([`keel_core::FixedClock`]); drawing happens once per displayed frame.
+//! A game is two parts. Its state and rules implement [`Simulation`]
+//! (from `keel-core`): fixed ticks, named input actions, no window or GPU.
+//! Its presentation implements [`Game`]: it reads the simulation and draws
+//! it once per displayed frame, and maps keys to actions.
 //!
 //! Every game gets the same options for agents and CI (see [`Config`]): run
-//! a fixed number of frames, save a screenshot of the last one and print a
-//! JSON report. Natively they come from the command line, in a browser from
-//! the page URL. [`launch`] handles both:
+//! exact simulation ticks headless (`--ticks`), or run a fixed number of
+//! frames, save a screenshot of the last one and print a JSON report.
+//! Natively they come from the command line, in a browser from the page URL.
+//! [`launch`] handles both:
 //!
 //! ```no_run
 //! # use keel_app::{Config, Context, Game, wgpu};
 //! # struct MyGame;
 //! # impl Game for MyGame {
-//! #     fn new(_: &Context<'_>) -> Self { MyGame }
+//! #     type Sim = ();
+//! #     fn new(_: &Context<'_>, _: &()) -> Self { MyGame }
 //! #     fn render(&mut self, _: &mut wgpu::RenderPass<'_>) {}
 //! # }
 //! fn main() {
@@ -23,27 +27,38 @@
 //! For the web, build with `keel web build` (see the `keel-cli` crate).
 
 mod config;
+mod headless;
 mod report;
 mod runner;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
 pub use config::Config;
+pub use headless::{run_ticks, sim_config};
+pub use keel_core::{Edge, Input, Rng, Session, Setup, SimConfig, Simulation, Tick};
 pub use keel_render::{Camera2d, Color, Filter, Gpu, Image, Sprite, SpriteBatch, TextureId, wgpu};
-pub use report::{FrameStats, RunReport};
+pub use report::{FrameStats, RunReport, TickReport};
 pub use runner::AppError;
 #[cfg(not(target_arch = "wasm32"))]
 pub use runner::run;
 #[cfg(target_arch = "wasm32")]
 pub use runner::spawn;
+pub use winit::keyboard::KeyCode;
 
 /// Runs `G` with the standard options applied: from the command line
 /// natively (exiting with code 1 on failure, 2 on bad options), from the page
 /// URL in a browser (failures go to the console and `window.keelReport`).
+/// With `--ticks` only the simulation runs (see [`run_ticks`]).
 pub fn launch<G: Game>(config: Config) {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        if let Err(err) = run::<G>(config.parse_args()) {
+        let config = config.parse_args();
+        if config.ticks.is_some() {
+            if let Some(err) = run_ticks::<G::Sim>(&config).error {
+                eprintln!("error: {err}");
+                std::process::exit(1);
+            }
+        } else if let Err(err) = run::<G>(config) {
             eprintln!("error: {err}");
             std::process::exit(1);
         }
@@ -52,6 +67,9 @@ pub fn launch<G: Game>(config: Config) {
     {
         web::install_panic_hook();
         match config.parse_query(&web::query()) {
+            Ok(Some(config)) if config.ticks.is_some() => {
+                run_ticks::<G::Sim>(&config);
+            }
             Ok(Some(config)) => spawn::<G>(config),
             Ok(None) => web::report_error(Config::USAGE),
             Err(msg) => web::report_error(&format!("bad URL option: {msg}")),
@@ -81,29 +99,44 @@ pub struct Context<'a> {
     pub size: (u32, u32),
 }
 
-/// A game driven by [`run`].
+/// The simulation as of a displayed frame.
+pub struct Frame<'a, S> {
+    pub sim: &'a S,
+    /// Ticks run so far.
+    pub tick: u64,
+    /// How far real time is between the last tick and the next one (0..1),
+    /// for interpolating what is drawn.
+    pub alpha: f64,
+}
+
+/// The presentation of a [`Simulation`], driven by [`run`].
+///
+/// The runner owns the simulation and steps it at `Config::update_hz`; the
+/// game only reads it. Use `type Sim = ()` for a game that only draws.
 pub trait Game: Sized + 'static {
+    type Sim: Simulation;
+
+    /// Keys that press the simulation's actions, e.g.
+    /// `&[(KeyCode::ArrowLeft, "left"), (KeyCode::KeyA, "left")]`. Keys are
+    /// physical positions, so WASD stays in place on other layouts. Unknown
+    /// action names fail the run at start.
+    const BINDINGS: &'static [(KeyCode, &'static str)] = &[];
+
     /// Called once the window and GPU exist. Create pipelines and load
     /// resources here.
-    fn new(ctx: &Context<'_>) -> Self;
-
-    /// Advances the simulation by one fixed step of `step` seconds. Called
-    /// zero or more times per frame. Must be deterministic: use `step`, not
-    /// wall-clock time.
-    fn update(&mut self, step: f64) {
-        let _ = step;
-    }
+    fn new(ctx: &Context<'_>, sim: &Self::Sim) -> Self;
 
     /// Colour the frame is cleared to before [`Game::render`].
-    fn clear_color(&self) -> Color {
+    fn clear_color(&self, frame: &Frame<'_, Self::Sim>) -> Color {
+        let _ = frame;
         Color::BLACK
     }
 
     /// Called once per frame before [`Game::render`], outside the render
     /// pass: queue sprites and upload them here (e.g.
     /// [`SpriteBatch::prepare`]). `ctx.size` is the current window size.
-    fn prepare(&mut self, ctx: &Context<'_>) {
-        let _ = ctx;
+    fn prepare(&mut self, ctx: &Context<'_>, frame: &Frame<'_, Self::Sim>) {
+        let _ = (ctx, frame);
     }
 
     /// Records draw commands for one frame. May run twice for a frame that

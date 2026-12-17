@@ -23,7 +23,7 @@ Keel is designed for agents that **build games**, not for running a language mod
 | Fewer tokens | Return a short answer first. Make detailed logs and images available when the agent needs them. Count retries and failed attempts, too. |
 | Fast games | Keep the simulation independent of the GPU, batch sprites and measure frame times and web download sizes. |
 
-**Early development.** Keel starts with 2D rendering. The runtime, native and browser examples, offscreen rendering and capture tools work today. Next is [reproducible gameplay](docs/roadmap.md#phase-2--agent-driven-gameplay): drive input by simulation tick, inspect state and replay failures. A high-level game API and MCP integration are not available yet.
+**Early development.** Keel starts with 2D rendering. The runtime, native and browser examples, offscreen rendering and capture tools work today. So do headless simulation ticks and tick-indexed input. Next in [reproducible gameplay](docs/roadmap.md#phase-2--agent-driven-gameplay): record and replay input, state checkpoints and scenario tests. A high-level game API and MCP integration are not available yet.
 
 ## Quickstart
 
@@ -65,12 +65,14 @@ cargo test -p keel-render --test sprites
 
 | Option | Effect |
 | --- | --- |
+| `--ticks N` | Run exactly N simulation ticks headless (no window, no GPU), print a report and exit. |
+| `--seed N` | Seed the simulation's generator. Defaults to 0. |
 | `--frames N` | Exit after N presented frames and keep the window size fixed. This is not a simulation tick count. |
 | `--screenshot PATH` | Save the final frame as a PNG. Defaults to 60 frames if no count is given. |
 | `--size WxH` | Set the window size in logical pixels. |
-| `--timeout SECS` | Fail if the frame limit is not reached in time. Defaults to 30 seconds for bounded runs. |
+| `--timeout SECS` | Fail if the frame or tick limit is not reached in time. Defaults to 30 seconds for `--frames` runs. |
 | `--no-vsync` | Request unsynchronized presentation for benchmarks. |
-| `--json` | Print the run report. Implied by `--frames`. |
+| `--json` | Print the run report. Implied by `--frames` and `--ticks`. |
 | `--backend NAMES` | Restrict the graphics backends, e.g. `vulkan`, `metal`, `dx12` or `gl`, subject to platform support. |
 
 For adapter selection, Keel also follows `WGPU_BACKEND`, `WGPU_ADAPTER_NAME` and `WGPU_POWER_PREF`. For an interactive run, omit the frame and screenshot options. Press Esc to exit.
@@ -119,14 +121,37 @@ For a WebGPU-only deployment, add `--no-default-features` to `web build`. This r
 
 ## How a Keel game works
 
-Implement [`Game`](crates/keel-app/src/lib.rs) and call `keel_app::launch` from the same entry point on native and web. Start with the [triangle](crates/keel-app/examples/triangle.rs) for a minimal pipeline or [sprites](crates/keel-app/examples/sprites.rs) for a fixed-step simulation with a camera and texture atlas.
+A game has two parts. The [`Simulation`](crates/keel-core/src/sim.rs) holds state and rules. It advances in fixed ticks, reads named input actions such as `"left"` or `"jump"`, and uses only the seeded generator it is given. It never touches a window or GPU, so it runs headless in tests. The [`Game`](crates/keel-app/src/lib.rs) draws the simulation once per displayed frame and maps keys to actions. Call `keel_app::launch` from the same entry point on native and web.
 
-| Method | Responsibility |
+Start with [mover](crates/keel-app/examples/mover.rs) for input and interpolation, [triangle](crates/keel-app/examples/triangle.rs) for a minimal pipeline or [sprites](crates/keel-app/examples/sprites.rs) for a stress test with a camera and texture atlas.
+
+| Item | Responsibility |
 | --- | --- |
-| `new` | Initialize state, create the sprite batch and upload textures. |
-| `update` | Advance gameplay by one fixed step. |
-| `prepare` | Queue sprites in draw order and upload the batch for the current camera. |
-| `render` | Draw only. WebGL2 capture can call this twice for the same frame. |
+| `Simulation::ACTIONS`, `SETTINGS` | Declare the input actions and settings the simulation reads. Undeclared names are errors. |
+| `Simulation::new`, `step` | Build the initial state from the seed and settings. Advance one tick from that tick's input. |
+| `Game::BINDINGS` | Map physical keys to actions, e.g. `(KeyCode::KeyA, "left")`. |
+| `Game::new` | Create the sprite batch and upload textures. |
+| `Game::prepare` | Read the simulation (`frame.sim`, `frame.alpha` for interpolation), queue sprites and upload the batch. |
+| `Game::render` | Draw only. WebGL2 capture can call this twice for the same frame. |
+
+```sh
+# Exactly 600 ticks (10 simulated seconds) without a window or GPU:
+cargo run -q -p keel-app --example mover -- --ticks 600 --seed 7
+```
+
+```json
+{"seed":7,"tick_hz":60,"settings":{},"ticks":600,"sim_seconds":10.000,"elapsed_ms":0.044,"error":null}
+```
+
+In tests, drive a [`Session`](crates/keel-core/src/sim.rs) directly. Schedule input at exact ticks, run and assert on the state. Same seed and same input give identical state ([example](crates/keel-core/tests/session.rs)).
+
+```rust
+let mut session = Session::<Mover>::new(SimConfig::new(7))?;
+session.schedule(10, "right", Edge::Press)?;
+session.schedule(70, "right", Edge::Release)?;
+session.run(120);
+assert!(session.sim().position[0] > 200.0);
+```
 
 <details>
 <summary><strong>Sprite batching example</strong></summary>
@@ -170,7 +195,7 @@ KEEL_SPRITES=100000 cargo run --release -p keel-app --example sprites -- --frame
 
 | Web build with `wasm-opt` | WASM | Total Brotli download |
 | --- | ---: | ---: |
-| WebGPU + WebGL2 fallback | 2.1 MB | 705 KB |
+| WebGPU + WebGL2 fallback | 2.1 MB | 712 KB |
 | WebGPU only | 430 KB | 181 KB |
 
 ### How we'll measure token efficiency
@@ -185,7 +210,7 @@ Start with the [roadmap](docs/roadmap.md) for priorities and [AGENTS.md](AGENTS.
 
 | Crate | Where to work |
 | --- | --- |
-| [`keel-core`](crates/keel-core) | Fixed-step clock. No window, GPU, audio device or OS dependency. |
+| [`keel-core`](crates/keel-core) | Simulation interface, headless sessions, input actions, seeded RNG and fixed-step clock. No window, GPU, audio device or OS dependency. |
 | [`keel-render`](crates/keel-render) | `wgpu` rendering, WGSL shaders, cameras, sprite batching and PNG readback. |
 | [`keel-app`](crates/keel-app) | `winit` window, browser canvas, game loop and run reports. |
 | [`keel-cli`](crates/keel-cli) | Web builds, local server and headless Chrome automation. |

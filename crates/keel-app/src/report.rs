@@ -19,6 +19,8 @@ pub struct RunReport {
     pub skipped: u64,
     /// Fixed simulation steps run.
     pub ticks: u64,
+    pub seed: u64,
+    pub tick_hz: u32,
     /// From calling `run` to the first presented frame.
     pub startup_ms: f64,
     /// Browser only: from the start of page navigation to the first
@@ -93,6 +95,8 @@ impl RunReport {
             ("frames", self.frames),
             ("skipped", self.skipped),
             ("ticks", self.ticks),
+            ("seed", self.seed),
+            ("tick_hz", u64::from(self.tick_hz)),
         ] {
             field(&mut out, name);
             let _ = write!(out, "{value}");
@@ -129,6 +133,61 @@ impl RunReport {
         out.push('}');
         out
     }
+}
+
+/// Summary of a headless `--ticks` run (see [`crate::run_ticks`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct TickReport {
+    pub seed: u64,
+    pub tick_hz: u32,
+    /// Game settings the simulation declared and got, sorted by name.
+    pub settings: Vec<(String, String)>,
+    /// Ticks actually run.
+    pub ticks: u64,
+    /// Simulated seconds (`ticks / tick_hz`).
+    pub sim_seconds: f64,
+    /// Wall-clock time for setup and all ticks.
+    pub elapsed_ms: f64,
+    pub error: Option<String>,
+}
+
+impl TickReport {
+    /// The report as a single line of JSON.
+    pub fn to_json(&self) -> String {
+        let mut out = String::new();
+        let _ = write!(
+            out,
+            "{{\"seed\":{},\"tick_hz\":{},\"settings\":{{",
+            self.seed, self.tick_hz
+        );
+        for (i, (name, value)) in self.settings.iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            write_str(&mut out, name);
+            out.push(':');
+            write_str(&mut out, value);
+        }
+        let _ = write!(
+            out,
+            "}},\"ticks\":{},\"sim_seconds\":{:.3},\"elapsed_ms\":{:.3},\"error\":",
+            self.ticks, self.sim_seconds, self.elapsed_ms
+        );
+        match &self.error {
+            Some(err) => write_str(&mut out, err),
+            None => out.push_str("null"),
+        }
+        out.push('}');
+        out
+    }
+}
+
+/// `{"error": message}`, for runs that failed before they had a report.
+pub(crate) fn error_json(message: &str) -> String {
+    let mut json = String::from("{\"error\":");
+    write_str(&mut json, message);
+    json.push('}');
+    json
 }
 
 /// Writes `s` as a JSON string literal.
@@ -185,6 +244,8 @@ mod tests {
             frames: 3,
             skipped: 0,
             ticks: 3,
+            seed: 7,
+            tick_hz: 60,
             startup_ms: 1.0,
             page_first_frame_ms: None,
             elapsed_ms: 2.0,
@@ -196,7 +257,25 @@ mod tests {
         let json = report.to_json();
         assert!(json.starts_with("{\"adapter\":\"GPU \\\"X\\\"\","));
         assert!(json.contains(",\"frames\":3,"));
+        assert!(json.contains(",\"ticks\":3,\"seed\":7,\"tick_hz\":60,"));
         assert!(json.contains(",\"screenshot\":null,\"error\":\"boom\"}"));
         assert!(!json.contains('\n'));
+    }
+
+    #[test]
+    fn tick_report_json() {
+        let report = TickReport {
+            seed: 42,
+            tick_hz: 60,
+            settings: vec![("A".into(), "1".into()), ("B".into(), "x\"y".into())],
+            ticks: 600,
+            sim_seconds: 10.0,
+            elapsed_ms: 1.5,
+            error: None,
+        };
+        assert_eq!(
+            report.to_json(),
+            r#"{"seed":42,"tick_hz":60,"settings":{"A":"1","B":"x\"y"},"ticks":600,"sim_seconds":10.000,"elapsed_ms":1.500,"error":null}"#
+        );
     }
 }

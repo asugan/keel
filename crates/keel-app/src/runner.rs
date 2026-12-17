@@ -1,16 +1,17 @@
 use std::fmt;
 use std::sync::Arc;
 
-use keel_core::FixedClock;
+use keel_core::{Action, ActionRef, FixedClock, Session};
 use keel_render::{FrameOutcome, Gpu, PendingImage, SkipReason, SurfaceOptions, WindowSurface};
 use web_time::Instant;
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
-use winit::event::WindowEvent;
+use winit::event::{ElementState, KeyEvent, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
 
-use crate::{Config, Context, FrameStats, Game, RunReport};
+use crate::{Config, Context, Frame, FrameStats, Game, RunReport};
 
 /// A run that did not finish normally. `report` holds whatever was measured
 /// before the failure, if the window got that far.
@@ -36,15 +37,29 @@ impl std::error::Error for AppError {}
 #[cfg(not(target_arch = "wasm32"))]
 pub fn run<G: Game>(config: Config) -> Result<RunReport, AppError> {
     let started = Instant::now();
-    let event_loop = EventLoop::new().map_err(|err| AppError {
-        message: format!(
+    let json = config.json;
+    let early = |message: String| {
+        if json {
+            println!("{}", crate::report::error_json(&message));
+        }
+        AppError {
+            message,
+            report: None,
+        }
+    };
+    if config.ticks.is_some() {
+        return Err(early(
+            "--ticks runs without a window: use run_ticks, or launch".into(),
+        ));
+    }
+    let mut runner = Runner::<G>::new(config, started).map_err(early)?;
+    let event_loop = EventLoop::new().map_err(|err| {
+        early(format!(
             "could not start the event loop: {err}. Is there a display? \
              (DISPLAY or WAYLAND_DISPLAY must be set)"
-        ),
-        report: None,
+        ))
     })?;
 
-    let mut runner = Runner::<G>::new(config, started);
     if let Err(err) = event_loop.run_app(&mut runner) {
         runner
             .error
@@ -76,8 +91,12 @@ pub fn spawn<G: Game>(config: Config) {
     use winit::platform::web::EventLoopExtWebSys;
 
     let started = Instant::now();
+    let runner = match Runner::<G>::new(config, started) {
+        Ok(runner) => runner,
+        Err(err) => return crate::web::report_error(&err),
+    };
     match EventLoop::new() {
-        Ok(event_loop) => event_loop.spawn_app(Runner::<G>::new(config, started)),
+        Ok(event_loop) => event_loop.spawn_app(runner),
         Err(err) => crate::web::report_error(&format!("could not start the event loop: {err}")),
     }
 }
@@ -87,9 +106,15 @@ pub fn spawn<G: Game>(config: Config) {
 #[cfg(target_arch = "wasm32")]
 type GpuSlot = std::rc::Rc<std::cell::RefCell<Option<Result<(Gpu, WindowSurface), String>>>>;
 
-struct Runner<G> {
+struct Runner<G: Game> {
     config: Config,
     started: Instant,
+    /// The simulation; exists before the window so setup errors come first.
+    session: Session<G::Sim>,
+    bindings: Vec<(KeyCode, Action)>,
+    /// Bound keys currently down, so releasing one of two keys bound to the
+    /// same action keeps the action held.
+    keys_down: Vec<KeyCode>,
     window: Option<Arc<Window>>,
     #[cfg(target_arch = "wasm32")]
     gpu_slot: GpuSlot,
@@ -103,7 +128,7 @@ struct Runner<G> {
     error: Option<String>,
 }
 
-struct Running<G> {
+struct Running<G: Game> {
     gpu: Gpu,
     surface: WindowSurface,
     game: G,
@@ -120,10 +145,24 @@ struct Running<G> {
 }
 
 impl<G: Game> Runner<G> {
-    fn new(config: Config, started: Instant) -> Self {
-        Self {
+    /// Creates the simulation and checks the key bindings.
+    fn new(config: Config, started: Instant) -> Result<Self, String> {
+        let session = Session::<G::Sim>::new(crate::sim_config::<G::Sim>(&config))
+            .map_err(|err| format!("simulation setup failed: {err}"))?;
+        let bindings = G::BINDINGS
+            .iter()
+            .map(|&(key, name)| {
+                name.resolve(&session.actions())
+                    .map(|action| (key, action))
+                    .map_err(|err| format!("bad key binding {key:?}: {err}"))
+            })
+            .collect::<Result<_, _>>()?;
+        Ok(Self {
             config,
             started,
+            session,
+            bindings,
+            keys_down: Vec::new(),
             window: None,
             #[cfg(target_arch = "wasm32")]
             gpu_slot: GpuSlot::default(),
@@ -132,6 +171,43 @@ impl<G: Game> Runner<G> {
             #[cfg(target_arch = "wasm32")]
             png: None,
             error: None,
+        })
+    }
+
+    /// Presses or releases the actions bound to a key, at the next tick.
+    fn key(&mut self, event: &KeyEvent) {
+        let PhysicalKey::Code(code) = event.physical_key else {
+            return;
+        };
+        if event.repeat {
+            return;
+        }
+        let down = event.state == ElementState::Pressed;
+        let was_down = self.keys_down.contains(&code);
+        if down == was_down {
+            return;
+        }
+        if down {
+            self.keys_down.push(code);
+        } else {
+            self.keys_down.retain(|&k| k != code);
+        }
+        for &(key, action) in &self.bindings {
+            if key != code {
+                continue;
+            }
+            let result = if down {
+                self.session.press(action)
+            } else if self
+                .bindings
+                .iter()
+                .any(|&(k, a)| a == action && self.keys_down.contains(&k))
+            {
+                Ok(())
+            } else {
+                self.session.release(action)
+            };
+            result.expect("bindings are resolved when the runner is created");
         }
     }
 
@@ -223,11 +299,14 @@ impl<G: Game> Runner<G> {
         let size = window.inner_size();
         surface.resize(&gpu, size.width, size.height);
 
-        let game = G::new(&Context {
-            gpu: &gpu,
-            surface_format: surface.format(),
-            size: surface.size(),
-        });
+        let game = G::new(
+            &Context {
+                gpu: &gpu,
+                surface_format: surface.format(),
+                size: surface.size(),
+            },
+            self.session.sim(),
+        );
         window.request_redraw();
         self.state = Some(Running {
             gpu,
@@ -274,20 +353,28 @@ impl<G: Game> Runner<G> {
         state.last_frame = Some(now);
 
         for _ in 0..state.clock.advance(dt) {
-            state.game.update(state.clock.step());
+            self.session.step();
         }
+        let frame = Frame {
+            sim: self.session.sim(),
+            tick: self.session.tick(),
+            alpha: state.clock.alpha(),
+        };
 
         let is_last = self.config.frames == Some(state.frames + 1);
         let capture = is_last && self.config.screenshot.is_some();
         let size = state.surface.size();
         if size.0 > 0 && size.1 > 0 {
-            state.game.prepare(&Context {
-                gpu: &state.gpu,
-                surface_format: state.surface.format(),
-                size,
-            });
+            state.game.prepare(
+                &Context {
+                    gpu: &state.gpu,
+                    surface_format: state.surface.format(),
+                    size,
+                },
+                &frame,
+            );
         }
-        let clear = state.game.clear_color();
+        let clear = state.game.clear_color(&frame);
         window.pre_present_notify();
         let game = &mut state.game;
         let outcome = state
@@ -391,7 +478,9 @@ impl<G: Game> Runner<G> {
             scale_factor: window.scale_factor(),
             frames: state.frames,
             skipped: state.skipped,
-            ticks: state.clock.tick(),
+            ticks: self.session.tick(),
+            seed: self.session.config().seed,
+            tick_hz: self.session.config().tick_hz,
             startup_ms: state.startup_ms,
             page_first_frame_ms: state.page_first_frame_ms,
             elapsed_ms: self.started.elapsed().as_secs_f64() * 1000.0,
@@ -408,15 +497,11 @@ impl<G: Game> Runner<G> {
         if let Some(report) = self.report() {
             return report.to_json();
         }
-        let mut json = String::from("{\"error\":");
-        crate::report::write_str(
-            &mut json,
+        crate::report::error_json(
             self.error
                 .as_deref()
                 .unwrap_or("the run ended before it started"),
-        );
-        json.push('}');
-        json
+        )
     }
 }
 
@@ -458,6 +543,12 @@ impl<G: Game> ApplicationHandler for Runner<G> {
                     },
                 ..
             } => event_loop.exit(),
+            WindowEvent::KeyboardInput { event, .. } => self.key(&event),
+            // Key-up events for keys released elsewhere never arrive.
+            WindowEvent::Focused(false) => {
+                self.keys_down.clear();
+                self.session.release_all();
+            }
             WindowEvent::Resized(size) => {
                 if let (Some(state), Some(window)) = (self.state.as_mut(), self.window.as_ref()) {
                     state.surface.resize(&state.gpu, size.width, size.height);

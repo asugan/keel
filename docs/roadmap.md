@@ -22,8 +22,8 @@ Checked items describe capabilities present in the reviewed working tree. Unchec
 
 Build the smallest complete loop first: **input → tick → inspect → assert → replay**.
 
-- [ ] Define tick-indexed input actions, a seed and a minimal simulation interface independent of rendering.
-- [ ] Add exact tick execution without sleeping or creating a window. Keep presented frames separate.
+- [x] Define tick-indexed input actions, a seed and a minimal simulation interface independent of rendering. `Simulation`, `Session`, `Actions` and `Rng` in `keel-core`; `Game` draws a `Simulation` and maps keys to actions.
+- [x] Add exact tick execution without sleeping or creating a window. Keep presented frames separate. `Session::run`/`run_until` in tests; `--ticks N --seed N` for every game. Windowed runs still count presented frames separately.
 - [ ] Record and replay inputs with seed, content revision and simulation configuration.
 - [ ] Register named state fields and compute stable state checkpoints in a defined order.
 - [ ] Add a scenario runner with timed actions, assertions and first-divergence reporting.

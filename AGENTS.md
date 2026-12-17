@@ -14,6 +14,7 @@ cargo test
 
 - `keel-core` must never depend on a window, GPU, audio device or OS-specific API. It has to run in headless tests.
 - Simulation code is deterministic: use the fixed-step clock, no wall-clock time, no unseeded randomness, no iteration over `HashMap` where order matters.
+- Gameplay state and rules go in a `keel_core::Simulation` (declared `ACTIONS` and `SETTINGS`, randomness only from the `Rng` in `Setup`/`Tick`); a `keel_app::Game` only reads it, draws it and maps keys to actions. Test gameplay with `keel_core::Session` (schedule input at exact ticks, assert on state, no GPU) and smoke-test with `--ticks N`.
 - Visual features come with a headless check (rendered PNG or measurable output), not only "it compiles". Render with `keel_render::OffscreenTarget` and assert on pixels; look at the saved PNG yourself when the result is not obvious from numbers.
 - GPUs round differently: NVIDIA and llvmpipe differ by up to 1 per channel on interpolated pixels. Compare images with a tolerance, never byte for byte across adapters.
 - GPU tests run on the default adapter. Also run them on the software driver before finishing render changes: `WGPU_ADAPTER_NAME=llvmpipe cargo test -p keel-render`.

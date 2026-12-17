@@ -33,10 +33,7 @@ pub(crate) fn report(json: &str, png: Option<&[u8]>) {
 /// Reports a run that failed before it could produce a report.
 pub(crate) fn report_error(message: &str) {
     web_sys::console::error_1(&JsValue::from_str(message));
-    let mut json = String::from("{\"error\":");
-    crate::report::write_str(&mut json, message);
-    json.push('}');
-    report(&json, None);
+    report(&crate::report::error_json(message), None);
 }
 
 /// Sends panics to the console and the page's `keelReport`, so an automated

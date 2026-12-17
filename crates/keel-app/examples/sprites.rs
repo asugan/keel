@@ -4,14 +4,19 @@
 //! cargo run --release -p keel-app --example sprites
 //! KEEL_SPRITES=100000 cargo run --release -p keel-app --example sprites -- --frames 600 --no-vsync
 //! cargo run -p keel-app --example sprites -- --screenshot target/keel/sprites.png
+//! KEEL_SPRITES=100000 cargo run --release -p keel-app --example sprites -- --ticks 600
 //! cargo run -p keel-cli -- web run --example sprites --frames 600 --setting KEEL_SPRITES=100000
 //! ```
 //!
 //! Textures are generated in code, so the example needs no asset files.
-//! The simulation is deterministic: a seeded generator, fixed steps and a
-//! fixed 960×540 world that the camera fits to the window height.
+//! The simulation is deterministic: the session's seeded generator (`--seed`),
+//! fixed steps and a fixed 960×540 world that the camera fits to the window
+//! height. `--ticks` runs it alone, without a window, to time the simulation.
 
-use keel_app::{Camera2d, Color, Config, Context, Filter, Game, Image, Sprite, SpriteBatch, wgpu};
+use keel_app::{
+    Camera2d, Color, Config, Context, Filter, Frame, Game, Image, Setup, Simulation, Sprite,
+    SpriteBatch, Tick, wgpu,
+};
 
 const WORLD: [f32; 2] = [960.0, 540.0];
 const BALL: f32 = 16.0;
@@ -25,25 +30,56 @@ struct Ball {
     frame: u32,
 }
 
+/// The balls and the clock: everything that moves, without the GPU.
+struct World {
+    balls: Vec<Ball>,
+    time: f32,
+}
+
+impl Simulation for World {
+    const SETTINGS: &'static [&'static str] = &["KEEL_SPRITES"];
+
+    fn new(setup: &mut Setup<'_>) -> Self {
+        let count = setup.setting("KEEL_SPRITES", 10_000usize);
+        let rng = &mut *setup.rng;
+        let balls = (0..count)
+            .map(|i| {
+                let angle = rng.next_f32() * std::f32::consts::TAU;
+                let speed = rng.range_f32(60.0, 240.0);
+                Ball {
+                    position: [rng.next_f32() * WORLD[0], rng.next_f32() * WORLD[1]],
+                    velocity: [angle.cos() * speed, angle.sin() * speed],
+                    rotation: 0.0,
+                    spin: rng.range_f32(-4.0, 4.0),
+                    frame: (i % 4) as u32,
+                }
+            })
+            .collect();
+        Self { balls, time: 0.0 }
+    }
+
+    fn step(&mut self, tick: &mut Tick<'_>) {
+        let dt = tick.dt32();
+        self.time += dt;
+        let half = BALL / 2.0;
+        for ball in &mut self.balls {
+            for axis in 0..2 {
+                let p = ball.position[axis] + ball.velocity[axis] * dt;
+                if p < half || p > WORLD[axis] - half {
+                    ball.velocity[axis] = -ball.velocity[axis];
+                }
+                ball.position[axis] = p.clamp(half, WORLD[axis] - half);
+            }
+            ball.rotation += ball.spin * dt;
+        }
+    }
+}
+
 struct Sprites {
     batch: SpriteBatch,
     balls_texture: keel_app::TextureId,
     crate_texture: keel_app::TextureId,
     frames: [[f32; 4]; 4],
-    balls: Vec<Ball>,
-    time: f32,
-}
-
-/// xorshift32: tiny, seeded, the same sequence on every platform.
-struct Rng(u32);
-
-impl Rng {
-    fn next_f32(&mut self) -> f32 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 17;
-        self.0 ^= self.0 << 5;
-        (self.0 >> 8) as f32 / (1u32 << 24) as f32
-    }
 }
 
 /// Four 16×16 balls side by side, each a different colour, with soft edges.
@@ -96,14 +132,10 @@ fn crate_texture() -> Image {
     Image::from_rgba8(8, 8, pixels)
 }
 
-fn sprite_count() -> usize {
-    keel_app::setting("KEEL_SPRITES")
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(10_000)
-}
-
 impl Game for Sprites {
-    fn new(ctx: &Context<'_>) -> Self {
+    type Sim = World;
+
+    fn new(ctx: &Context<'_>, world: &World) -> Self {
         let mut batch = SpriteBatch::new(ctx.gpu, ctx.surface_format);
         let balls_texture = batch
             .add_texture(ctx.gpu, &ball_atlas(), Filter::Linear)
@@ -113,67 +145,36 @@ impl Game for Sprites {
             .expect("small texture");
         let frames = [0, 1, 2, 3].map(|i| batch.uv_rect(balls_texture, i * 16, 0, 16, 16));
 
-        let mut rng = Rng(0x2545_f491);
-        let balls = (0..sprite_count())
-            .map(|i| {
-                let angle = rng.next_f32() * std::f32::consts::TAU;
-                let speed = 60.0 + rng.next_f32() * 180.0;
-                Ball {
-                    position: [rng.next_f32() * WORLD[0], rng.next_f32() * WORLD[1]],
-                    velocity: [angle.cos() * speed, angle.sin() * speed],
-                    rotation: 0.0,
-                    spin: (rng.next_f32() - 0.5) * 8.0,
-                    frame: (i % 4) as u32,
-                }
-            })
-            .collect::<Vec<_>>();
-        eprintln!("sprites: {} balls + {CRATES} crates", balls.len());
+        eprintln!("sprites: {} balls + {CRATES} crates", world.balls.len());
 
         Self {
             batch,
             balls_texture,
             crate_texture,
             frames,
-            balls,
-            time: 0.0,
         }
     }
 
-    fn update(&mut self, step: f64) {
-        let dt = step as f32;
-        self.time += dt;
-        let half = BALL / 2.0;
-        for ball in &mut self.balls {
-            for axis in 0..2 {
-                let p = ball.position[axis] + ball.velocity[axis] * dt;
-                if p < half || p > WORLD[axis] - half {
-                    ball.velocity[axis] = -ball.velocity[axis];
-                }
-                ball.position[axis] = p.clamp(half, WORLD[axis] - half);
-            }
-            ball.rotation += ball.spin * dt;
-        }
-    }
-
-    fn clear_color(&self) -> Color {
+    fn clear_color(&self, _: &Frame<'_, World>) -> Color {
         Color::from_srgb8(24, 26, 34, 255)
     }
 
-    fn prepare(&mut self, ctx: &Context<'_>) {
+    fn prepare(&mut self, ctx: &Context<'_>, frame: &Frame<'_, World>) {
+        let world = frame.sim;
         let batch = &mut self.batch;
         batch.clear();
 
         // Crates first (behind), then every ball in one run on the atlas.
         for i in 0..CRATES {
             let x = 60.0 + i as f32 * 110.0;
-            let bob = (self.time * 2.0 + i as f32).sin() * 10.0;
+            let bob = (world.time * 2.0 + i as f32).sin() * 10.0;
             batch.push(
                 &Sprite::new(self.crate_texture, [x, 420.0 + bob], [64.0, 64.0])
                     .with_pivot([0.5, 0.5])
-                    .with_rotation(self.time * 0.5 + i as f32),
+                    .with_rotation(world.time * 0.5 + i as f32),
             );
         }
-        for ball in &self.balls {
+        for ball in &world.balls {
             batch.push(
                 &Sprite::new(self.balls_texture, ball.position, [BALL, BALL])
                     .with_pivot([0.5, 0.5])

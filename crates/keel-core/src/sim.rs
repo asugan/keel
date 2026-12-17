@@ -1,0 +1,325 @@
+//! The simulation interface and a headless session that steps it.
+
+use std::collections::BTreeMap;
+use std::str::FromStr;
+
+use crate::error::name_list;
+use crate::input::{Action, ActionRef, Actions, Edge, Input, InputState};
+use crate::{Rng, SimError};
+
+/// Everything besides input that decides how a simulation runs. Recording
+/// this with the input is enough to replay a run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SimConfig {
+    pub seed: u64,
+    /// Fixed steps per simulated second.
+    pub tick_hz: u32,
+    settings: BTreeMap<String, String>,
+}
+
+impl SimConfig {
+    /// 60 ticks per second, no settings.
+    pub fn new(seed: u64) -> Self {
+        Self {
+            seed,
+            tick_hz: 60,
+            settings: BTreeMap::new(),
+        }
+    }
+
+    pub fn with_tick_hz(mut self, tick_hz: u32) -> Self {
+        self.tick_hz = tick_hz;
+        self
+    }
+
+    /// Sets a game setting such as `KEEL_SPRITES`. The simulation must
+    /// declare it in [`Simulation::SETTINGS`].
+    pub fn with_setting(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
+        self.settings.insert(name.into(), value.into());
+        self
+    }
+
+    pub fn setting(&self, name: &str) -> Option<&str> {
+        self.settings.get(name).map(String::as_str)
+    }
+
+    /// All settings, sorted by name.
+    pub fn settings(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.settings.iter().map(|(k, v)| (k.as_str(), v.as_str()))
+    }
+
+    /// Seconds per tick.
+    pub fn dt(&self) -> f64 {
+        1.0 / f64::from(self.tick_hz)
+    }
+}
+
+/// What [`Simulation::new`] gets.
+pub struct Setup<'a> {
+    config: &'a SimConfig,
+    declared: &'static [&'static str],
+    errors: Vec<SimError>,
+    /// The session's generator, seeded from [`SimConfig::seed`].
+    pub rng: &'a mut Rng,
+}
+
+impl Setup<'_> {
+    pub fn config(&self) -> &SimConfig {
+        self.config
+    }
+
+    /// The declared setting `name` parsed as `T`, or `default` when it is
+    /// not set. An undeclared name or a value that does not parse makes
+    /// [`Session::new`] fail with that error.
+    pub fn setting<T: FromStr>(&mut self, name: &str, default: T) -> T {
+        if !self.declared.contains(&name) {
+            self.errors.push(SimError::UndeclaredSetting {
+                name: name.into(),
+                declared: name_list(self.declared),
+            });
+            return default;
+        }
+        match self.config.setting(name) {
+            None => default,
+            Some(value) => value.parse().unwrap_or_else(|_| {
+                self.errors.push(SimError::BadSetting {
+                    name: name.into(),
+                    value: value.into(),
+                    expected: std::any::type_name::<T>(),
+                });
+                default
+            }),
+        }
+    }
+}
+
+/// What [`Simulation::step`] gets.
+pub struct Tick<'a> {
+    /// The tick being run, counting from 0.
+    pub index: u64,
+    /// Seconds per tick.
+    pub dt: f64,
+    pub input: &'a Input,
+    pub rng: &'a mut Rng,
+}
+
+impl Tick<'_> {
+    /// [`Tick::dt`] as `f32`.
+    pub fn dt32(&self) -> f32 {
+        self.dt as f32
+    }
+
+    /// Simulated seconds at the start of this tick.
+    pub fn time(&self) -> f64 {
+        self.index as f64 * self.dt
+    }
+}
+
+/// Game state and rules, without any window, GPU or wall clock.
+///
+/// Must be deterministic: the result may depend only on the [`SimConfig`],
+/// the input of each tick and the generator in [`Setup`] and [`Tick`]. Do not
+/// iterate a `HashMap` where order matters.
+pub trait Simulation: Sized + 'static {
+    /// Input actions the simulation reads, e.g. `&["left", "right", "jump"]`.
+    const ACTIONS: &'static [&'static str] = &[];
+
+    /// Settings read with [`Setup::setting`], e.g. `&["KEEL_SPRITES"]`.
+    const SETTINGS: &'static [&'static str] = &[];
+
+    fn new(setup: &mut Setup<'_>) -> Self;
+
+    /// Advances one fixed step.
+    fn step(&mut self, tick: &mut Tick<'_>);
+}
+
+/// No state: for games that only draw.
+impl Simulation for () {
+    fn new(_: &mut Setup<'_>) -> Self {}
+    fn step(&mut self, _: &mut Tick<'_>) {}
+}
+
+/// Runs a [`Simulation`] tick by tick, without sleeping, a window or a GPU.
+///
+/// Input is scheduled for a tick and applied at its start, in the order it
+/// was scheduled. [`Session::press`] and [`Session::release`] target the next
+/// tick to run, which is how live input enters too.
+///
+/// ```
+/// use keel_core::{Session, SimConfig, Simulation, Setup, Tick};
+///
+/// struct Walker { x: f32 }
+///
+/// impl Simulation for Walker {
+///     const ACTIONS: &'static [&'static str] = &["left", "right"];
+///     fn new(_: &mut Setup<'_>) -> Self { Walker { x: 0.0 } }
+///     fn step(&mut self, tick: &mut Tick<'_>) {
+///         self.x += tick.input.axis("left", "right") * 60.0 * tick.dt32();
+///     }
+/// }
+///
+/// let mut session = Session::<Walker>::new(SimConfig::new(1)).unwrap();
+/// session.press("right").unwrap();
+/// session.run(30);
+/// assert_eq!(session.tick(), 30);
+/// assert!((session.sim().x - 30.0).abs() < 1e-3);
+/// ```
+#[derive(Debug, Clone)]
+pub struct Session<S> {
+    config: SimConfig,
+    actions: Actions,
+    sim: S,
+    rng: Rng,
+    tick: u64,
+    input: InputState,
+    scheduled: BTreeMap<u64, Vec<(Action, Edge)>>,
+}
+
+impl<S: Simulation> Session<S> {
+    /// Validates the declared actions and the settings in `config`, then
+    /// creates the simulation with a generator seeded from `config.seed`.
+    pub fn new(config: SimConfig) -> Result<Self, SimError> {
+        if config.tick_hz == 0 {
+            return Err(SimError::ZeroTickRate);
+        }
+        let actions = Actions::new(S::ACTIONS)?;
+        if let Some((name, _)) = config
+            .settings()
+            .find(|(name, _)| !S::SETTINGS.contains(name))
+        {
+            return Err(SimError::UndeclaredSetting {
+                name: name.into(),
+                declared: name_list(S::SETTINGS),
+            });
+        }
+        let mut rng = Rng::new(config.seed);
+        let mut setup = Setup {
+            config: &config,
+            declared: S::SETTINGS,
+            errors: Vec::new(),
+            rng: &mut rng,
+        };
+        let sim = S::new(&mut setup);
+        if let Some(err) = setup.errors.into_iter().next() {
+            return Err(err);
+        }
+        Ok(Self {
+            config,
+            actions,
+            sim,
+            rng,
+            tick: 0,
+            input: InputState::default(),
+            scheduled: BTreeMap::new(),
+        })
+    }
+
+    /// Ticks run so far, which is also the index of the next tick.
+    pub fn tick(&self) -> u64 {
+        self.tick
+    }
+
+    /// Simulated seconds so far.
+    pub fn time(&self) -> f64 {
+        self.tick as f64 * self.config.dt()
+    }
+
+    pub fn sim(&self) -> &S {
+        &self.sim
+    }
+
+    /// Direct access for tests and tools. Changes made here are not input,
+    /// so a recording of the session will not reproduce them.
+    pub fn sim_mut(&mut self) -> &mut S {
+        &mut self.sim
+    }
+
+    pub fn config(&self) -> &SimConfig {
+        &self.config
+    }
+
+    pub fn actions(&self) -> Actions {
+        self.actions
+    }
+
+    pub fn rng(&self) -> &Rng {
+        &self.rng
+    }
+
+    /// Whether `action` was held during the last tick run.
+    pub fn held(&self, action: impl ActionRef) -> Result<bool, SimError> {
+        let action = action.resolve(&self.actions)?;
+        Ok(self.input.held_bits() & (1 << action.index()) != 0)
+    }
+
+    /// Presses `action` at the start of the next tick.
+    pub fn press(&mut self, action: impl ActionRef) -> Result<(), SimError> {
+        self.schedule(self.tick, action, Edge::Press)
+    }
+
+    /// Releases `action` at the start of the next tick.
+    pub fn release(&mut self, action: impl ActionRef) -> Result<(), SimError> {
+        self.schedule(self.tick, action, Edge::Release)
+    }
+
+    /// Releases every action at the start of the next tick, e.g. when the
+    /// window loses focus and key-up events will not arrive.
+    pub fn release_all(&mut self) {
+        let edges = self.scheduled.entry(self.tick).or_default();
+        edges.extend(self.actions.iter().map(|a| (a, Edge::Release)));
+    }
+
+    /// Applies `edge` to `action` at the start of tick `tick`.
+    pub fn schedule(
+        &mut self,
+        tick: u64,
+        action: impl ActionRef,
+        edge: Edge,
+    ) -> Result<(), SimError> {
+        if tick < self.tick {
+            return Err(SimError::PastTick {
+                tick,
+                next: self.tick,
+            });
+        }
+        let action = action.resolve(&self.actions)?;
+        self.scheduled.entry(tick).or_default().push((action, edge));
+        Ok(())
+    }
+
+    /// Runs one tick.
+    pub fn step(&mut self) {
+        let index = self.tick;
+        let mut state = self.input.next_tick();
+        if let Some(edges) = self.scheduled.remove(&index) {
+            for (action, edge) in edges {
+                state.apply(action, edge);
+            }
+        }
+        self.input = state;
+        let input = Input::new(self.actions, state);
+        let mut tick = Tick {
+            index,
+            dt: self.config.dt(),
+            input: &input,
+            rng: &mut self.rng,
+        };
+        self.sim.step(&mut tick);
+        self.tick += 1;
+    }
+
+    /// Runs `ticks` ticks.
+    pub fn run(&mut self, ticks: u64) {
+        for _ in 0..ticks {
+            self.step();
+        }
+    }
+
+    /// Runs ticks until [`Session::tick`] is `tick` (none if it already is
+    /// or has passed it).
+    pub fn run_until(&mut self, tick: u64) {
+        while self.tick < tick {
+            self.step();
+        }
+    }
+}
