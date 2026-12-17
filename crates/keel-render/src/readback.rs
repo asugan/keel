@@ -134,10 +134,16 @@ impl PendingImage {
     /// Blocks until the pixels arrive and returns them.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn wait(self, gpu: &Gpu) -> Result<Image, RenderError> {
-        if !self.done() {
+        // When another thread polls the same device, it may run our map
+        // callback after our wait has already returned; keep waiting until
+        // the callback has run.
+        while !self.done() {
             gpu.device()
                 .poll(wgpu::PollType::wait_indefinitely())
                 .map_err(|err| RenderError::Readback(err.to_string()))?;
+            if !self.done() {
+                std::thread::yield_now();
+            }
         }
         self.into_image()
     }
