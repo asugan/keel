@@ -76,6 +76,9 @@ impl Code {
     /// An asset that does not load: an image that does not decode, or a
     /// sprite sheet whose image or metadata is invalid.
     pub const BAD_ASSET: Code = Code(311);
+    /// `keel image compare`: a PNG that does not decode, images of different
+    /// sizes, or a region that is empty or outside the image.
+    pub const BAD_IMAGE: Code = Code(312);
 
     /// A replay or scenario checkpoint did not match: the run diverged.
     pub const DIVERGED: Code = Code(401);
@@ -90,6 +93,8 @@ impl Code {
     /// A `keel bench` task's acceptance accepted a wrong solution or its
     /// starting state, or rejected its reference solution.
     pub const WEAK_ACCEPTANCE: Code = Code(406);
+    /// `keel image compare`: pixels differ by more than the tolerance.
+    pub const IMAGE_MISMATCH: Code = Code(407);
 
     /// No display, or the event loop could not start.
     pub const NO_DISPLAY: Code = Code(501);
@@ -137,12 +142,14 @@ impl Code {
         Self::BAD_TASK,
         Self::BAD_SESSION,
         Self::BAD_ASSET,
+        Self::BAD_IMAGE,
         Self::DIVERGED,
         Self::EXPECT_FAILED,
         Self::PANICKED,
         Self::CHECK_FAILED,
         Self::REJECTED,
         Self::WEAK_ACCEPTANCE,
+        Self::IMAGE_MISMATCH,
         Self::NO_DISPLAY,
         Self::WINDOW_FAILED,
         Self::NO_ADAPTER,

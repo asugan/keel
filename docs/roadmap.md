@@ -74,7 +74,8 @@ Prioritize the most expensive tasks observed in Phase 4. Command names below are
 - [ ] `keel context`: bounded summaries, relevant dependencies, files and tests.
 - [ ] `keel inspect`: field selection, scene summaries and state differences since a checkpoint.
 - [ ] `keel diagnose` and `keel docs`: actionable errors and focused, tested examples.
-- [ ] Add UI bounds checks, tolerant visual diffs, cropped captures and full-frame escalation.
+- [x] Tolerant, regional visual diffs, brought forward for B02's hidden acceptance checks: `keel image compare ACTUAL EXPECTED [--region X,Y,W,H] [--tolerance N] [--diff PATH]` compares two PNGs (any colour type, read as RGBA8) of the same size with a per-channel tolerance (default 1, alpha included). The JSON line gives the pixels compared and differing, the largest difference, the first difference row by row with both values, and the bounds of all of them; `--diff` writes them in magenta over a pale grey of the expected image, darkened outside the region. New codes `E312` (bad PNG, sizes or region) and `E407` (pixels differ). On the `mage` example, ticks 57 and 70 differ in the label and around the sprite (bounds 426,228,108,96 in a 400,200,160,140 region) and not to the right of it.
+- [ ] Add UI bounds checks and full-frame escalation.
 - [ ] Support bounded control of a running development build. Keep debug interfaces out of release builds.
 - [ ] Compare a CLI-only workflow with a small optional MCP adapter and Pi skill. Include schema and instruction overhead.
 

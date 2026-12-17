@@ -41,6 +41,8 @@ const BENCH_RUN_OPTIONS: &[&str] = &[
     "--verbose",
 ];
 
+const IMAGE_COMPARE_OPTIONS: &[&str] = &["--region", "--tolerance", "--diff"];
+
 /// `unknown option "--x"`, with the closest of `options`.
 fn unknown<'a>(arg: &str, options: impl IntoIterator<Item = &'a str>) -> Diagnostic {
     let hint = keel_core::diag::suggest(arg, options)
@@ -256,6 +258,93 @@ impl BenchTraceArgs {
             session: session
                 .ok_or_else(|| bad("keel bench trace needs a session file (.jsonl)"))?,
             out,
+        })
+    }
+}
+
+/// A rectangle in pixels, from the top left.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Region {
+    pub x: u32,
+    pub y: u32,
+    pub w: u32,
+    pub h: u32,
+}
+
+impl std::fmt::Display for Region {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{},{},{},{}", self.x, self.y, self.w, self.h)
+    }
+}
+
+/// `keel image compare ACTUAL EXPECTED`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ImageCompareArgs {
+    pub actual: PathBuf,
+    pub expected: PathBuf,
+    /// Compare only this rectangle; the whole image when `None`. Whether it
+    /// is empty or fits is checked against the images.
+    pub region: Option<Region>,
+    /// Allowed difference per channel, alpha included.
+    pub tolerance: u8,
+    /// Where to write the diff image.
+    pub diff: Option<PathBuf>,
+}
+
+impl ImageCompareArgs {
+    pub fn parse(args: &[&str]) -> Result<Self, Diagnostic> {
+        let mut paths = Vec::new();
+        let (mut region, mut tolerance, mut diff) = (None, 1, None);
+        let mut rest = args.iter().copied();
+        while let Some(arg) = rest.next() {
+            let mut value = || {
+                rest.next()
+                    .ok_or_else(|| bad(format!("{arg} needs a value")))
+            };
+            match arg {
+                "--region" => {
+                    let v = value()?;
+                    let numbers: Vec<u32> = v
+                        .split(',')
+                        .map(|n| n.trim().parse())
+                        .collect::<Result<_, _>>()
+                        .map_err(|_| {
+                            bad(format!("--region expects X,Y,W,H in pixels, got {v:?}"))
+                        })?;
+                    let [x, y, w, h] = numbers[..] else {
+                        return Err(bad(format!(
+                            "--region expects X,Y,W,H in pixels, got {v:?}"
+                        )));
+                    };
+                    region = Some(Region { x, y, w, h });
+                }
+                "--tolerance" => {
+                    let v = value()?;
+                    tolerance = v.parse().map_err(|_| {
+                        bad(format!(
+                            "--tolerance expects 0 to 255 per channel, got {v:?}"
+                        ))
+                    })?;
+                }
+                "--diff" => diff = Some(PathBuf::from(value()?)),
+                _ if arg.starts_with('-') && arg.len() > 1 => {
+                    return Err(unknown(arg, IMAGE_COMPARE_OPTIONS.iter().copied()));
+                }
+                path => paths.push(PathBuf::from(path)),
+            }
+        }
+        let [actual, expected]: [PathBuf; 2] = paths.try_into().map_err(|paths: Vec<_>| {
+            bad(format!(
+                "keel image compare needs two PNGs, ACTUAL and EXPECTED; got {}",
+                paths.len()
+            ))
+        })?;
+        Ok(Self {
+            actual,
+            expected,
+            region,
+            tolerance,
+            diff,
         })
     }
 }
@@ -649,6 +738,47 @@ mod tests {
             VerifyArgs::parse(&["--file"]).unwrap_err().code,
             Code::BAD_OPTION_VALUE
         );
+    }
+
+    #[test]
+    fn image_compare_takes_two_paths_and_options() {
+        let a = ImageCompareArgs::parse(&[
+            "a.png",
+            "--region",
+            "420,210,120,120",
+            "b.png",
+            "--tolerance",
+            "0",
+            "--diff",
+            "d.png",
+        ])
+        .unwrap();
+        assert_eq!(
+            (a.actual, a.expected, a.tolerance, a.diff),
+            ("a.png".into(), "b.png".into(), 0, Some("d.png".into()))
+        );
+        assert_eq!(a.region.unwrap().to_string(), "420,210,120,120");
+        let a = ImageCompareArgs::parse(&["a.png", "b.png"]).unwrap();
+        assert_eq!((a.region, a.tolerance, a.diff), (None, 1, None));
+
+        let err = ImageCompareArgs::parse(&["a.png", "b.png", "--tolerence", "2"]).unwrap_err();
+        assert_eq!(err.code, Code::UNKNOWN_OPTION);
+        assert!(
+            err.message.ends_with("did you mean \"--tolerance\"?"),
+            "{err}"
+        );
+        for bad in [
+            &["a.png", "b.png", "--region"][..],
+            &["a.png", "b.png", "--region", "1,2,3"],
+            &["a.png", "b.png", "--region", "1,2,3,-4"],
+            &["a.png", "b.png", "--tolerance", "256"],
+            &["a.png", "b.png", "--diff"],
+            &["a.png"],
+            &["a.png", "b.png", "c.png"],
+        ] {
+            let err = ImageCompareArgs::parse(bad).unwrap_err();
+            assert_eq!(err.code, Code::BAD_OPTION_VALUE, "{bad:?}: {err}");
+        }
     }
 
     #[test]

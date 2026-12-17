@@ -1,6 +1,6 @@
 [package]
 name = "keel-cli"
-description = "Command-line tools for Keel games: web builds, a dev server, headless browser runs and project verification."
+description = "Command-line tools for Keel games: web builds, a dev server, headless browser runs, project verification and image comparison."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -13,6 +13,7 @@ path = "src/main.rs"
 keel-core = { path = "../keel-core" }
 brotli = "9.1.6"
 flate2 = "1.1.11"
+png = "0.18.1"
 serde_json = "1.0.149"
 
 [lints]

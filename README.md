@@ -60,6 +60,16 @@ The window closes automatically. The report includes the adapter, backend, prese
 cargo test -p keel-render --test sprites
 ```
 
+To check what changed between two captures, compare them with `keel image compare` (installed with `cargo install --locked --path crates/keel-cli`, see [Start a game](#start-a-game)). Here the `mage` example at ticks 57 and 70:
+
+```sh
+cargo run -q -p keel-app --example mage -- --ticks 57 --screenshot target/keel/a.png
+cargo run -q -p keel-app --example mage -- --ticks 70 --screenshot target/keel/b.png
+keel image compare target/keel/b.png target/keel/a.png --region 400,200,160,140 --diff target/keel/diff.png
+```
+
+It reads both PNGs as RGBA8 and fails with `E407` (exit 1) when a pixel in the region differs by more than `--tolerance` on any channel, alpha included. The default tolerance is 1 because GPUs round interpolated pixels differently. The JSON line reports how many pixels differ, the largest difference, the first differing pixel (row by row) with both values and the `bounds` of all of them; here x 426, y 228, 108 × 96 pixels: the sprite. `--region X,Y,W,H` (pixels from the top left) defaults to the whole image. `--diff` writes an image with differing pixels in magenta over a pale grey of the expected image, darkened outside the region. Images of different sizes or a region outside them fail with `E312`.
+
 <details>
 <summary><strong>Native runner options</strong></summary>
 
@@ -387,7 +397,7 @@ Start with the [roadmap](docs/roadmap.md) for priorities and the [contribution g
 | [`keel-core`](crates/keel-core) | Simulation interface, headless sessions, input actions, state fields and checkpoints, replays, scenarios, seeded RNG and fixed-step clock. No window, GPU, audio device or OS dependency. |
 | [`keel-render`](crates/keel-render) | `wgpu` rendering, WGSL shaders, cameras, sprite batching and PNG readback. |
 | [`keel-app`](crates/keel-app) | `winit` window, browser canvas, game loop and run reports. |
-| [`keel-cli`](crates/keel-cli) | `keel new` and its [project template](crates/keel-cli/template), web builds, local server, headless Chrome automation, `keel verify` and `keel bench`. |
+| [`keel-cli`](crates/keel-cli) | `keel new` and its [project template](crates/keel-cli/template), web builds, local server, headless Chrome automation, `keel verify`, `keel bench` and `keel image compare`. |
 
 ```sh
 cargo fmt --all

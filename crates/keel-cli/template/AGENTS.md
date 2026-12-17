@@ -27,6 +27,7 @@ SPEED=200 cargo run -q -- --ticks 60 --fields speed        # a setting, without 
 cargo run -q -- --ticks 60 --screenshot target/shot.png    # draws the state after tick 60; no window
 cargo run -q -- --scenario S --screenshot target/shot.png  # the end of a scenario, same
 keel web run --bin {{name}} --screenshot target/web.png    # headless Chrome
+keel image compare target/shot.png target/old.png --diff target/diff.png  # changed pixels (E407), magenta in the diff
 ```
 
 ## Rules

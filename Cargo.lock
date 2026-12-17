@@ -714,6 +714,7 @@ dependencies = [
  "brotli",
  "flate2",
  "keel-core",
+ "png",
  "serde_json",
 ]
 

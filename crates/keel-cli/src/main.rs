@@ -8,6 +8,7 @@
 //! keel verify                                 # the checks in keel.verify
 //! keel bench run bench/tasks/mover-dt          # an agent on a task, traced
 //! keel bench check bench/tasks/mover-dt        # does acceptance tell right from wrong?
+//! keel image compare a.png b.png --region 420,210,120,120
 //! ```
 //!
 //! Every command prints one JSON line on stdout; progress and browser logs go
@@ -17,6 +18,7 @@
 mod args;
 mod bench;
 mod build;
+mod image;
 mod new;
 mod run;
 mod serve;
@@ -48,6 +50,7 @@ Usage: keel new PATH [options]
        keel web <build|serve|run> [options]
        keel verify [NAME...] [options]
        keel bench <run|check|trace> [options]
+       keel image compare ACTUAL.png EXPECTED.png [options]
 
 keel new PATH     Create a game project in PATH (new or empty) with
                   AGENTS.md, one scene, one scenario and keel.verify
@@ -99,6 +102,19 @@ keel bench check TASK  Run the acceptance checks without an agent on the
 
 keel bench trace SESSION.jsonl   What a pi session cost: tokens, time, tools
   --out PATH            write the whole trace (every call) here
+
+keel image compare ACTUAL.png EXPECTED.png   Compare two PNGs of the same
+                      size pixel by pixel (RGBA8, any PNG colour type);
+                      fails with E407 when a pixel differs by more than the
+                      tolerance. The report gives the count, max_diff, the
+                      first difference (row by row) and its bounds
+  --region X,Y,W,H      compare only this rectangle (pixels from the top
+                        left; default: the whole image)
+  --tolerance N         allowed difference per channel, alpha included
+                        (default 1: GPUs round differently)
+  --diff PATH           write an image: magenta where pixels differ, pale
+                        grey of EXPECTED where they match, dark outside
+                        the region (written on success too)
 
 keel web build    Build a game for the browser into target/keel-web/<name>/
   --example NAME        build this example (or --bin NAME)
@@ -172,10 +188,17 @@ fn main() -> ExitCode {
         ["bench", "trace", rest @ ..] => {
             args::BenchTraceArgs::parse(rest).and_then(|a| bench::trace(&a))
         }
+        ["image", "compare", "-h" | "--help", ..] => {
+            println!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        ["image", "compare", rest @ ..] => {
+            args::ImageCompareArgs::parse(rest).and_then(|a| image::command(&a))
+        }
         []
         | ["-h" | "--help" | "help", ..]
-        | ["web" | "bench"]
-        | ["web" | "bench", "-h" | "--help", ..] => {
+        | ["web" | "bench" | "image"]
+        | ["web" | "bench" | "image", "-h" | "--help", ..] => {
             println!("{USAGE}");
             return ExitCode::SUCCESS;
         }
@@ -189,8 +212,10 @@ fn main() -> ExitCode {
                     keel_core::diag::suggest(command, ["run", "check", "trace"])
                         .map_or_else(String::new, |s| format!("; did you mean \"bench {s}\"?"))
                 }
+                ["image", command, ..] => keel_core::diag::suggest(command, ["compare"])
+                    .map_or_else(String::new, |s| format!("; did you mean \"image {s}\"?")),
                 [command, ..] => {
-                    keel_core::diag::suggest(command, ["new", "web", "verify", "bench"])
+                    keel_core::diag::suggest(command, ["new", "web", "verify", "bench", "image"])
                         .map_or_else(String::new, |s| format!("; did you mean \"{s}\"?"))
                 }
                 _ => String::new(),
@@ -199,7 +224,7 @@ fn main() -> ExitCode {
                 Code::UNKNOWN_OPTION,
                 format!(
                     "unknown command: keel {}{hint} (expected keel new, keel web build|serve|run, \
-                     keel verify or keel bench run|check|trace)",
+                     keel verify, keel bench run|check|trace or keel image compare)",
                     args.join(" ")
                 ),
             ))
