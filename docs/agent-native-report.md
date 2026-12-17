@@ -1,0 +1,190 @@
+# Keel: agent-native game development
+
+Assessment: 2026-12-17 · [Implementation roadmap](roadmap.md) · [Current commands and examples](../README.md)
+
+Keel has three goals: let an agent build and verify a game without manual editor work, run the game efficiently, and spend substantially fewer tokens than other engines on the same development task. The first two goals constrain the third: a cheaper attempt that fails its acceptance tests is not a saving.
+
+**Primary metric: tokens per successfully verified feature.** Count the cost of discovering the project, making changes, running tools, diagnosing failures and proving the result. The engine's job is to make that entire loop cheaper, not just to shorten the code an agent writes.
+
+## 1. Where we stand
+
+| Area | Assessment | Evidence and gaps |
+| --- | --- | --- |
+| Autonomous development | 7/10 | No editor dependency, bounded runs, screenshots and JSON reports. An agent still needs a way to drive gameplay and inspect state. |
+| Runtime performance | 8/10 | Strong native sprite throughput. Full-game frame times and memory use still need benchmarks. |
+| Token efficiency | 4/10 | CLI automation helps, but there is no comparative token baseline or task-specific context index yet. |
+| Automated verification | 7/10 | Headless rendering and pixel tests already catch visual regressions. Gameplay needs equivalent scenario tests. |
+| Game authoring | 3/10 | The examples expose useful low-level rendering primitives. Everyday game code should not have to manage them. |
+| Platform coverage | 4/10 | Native and browser examples run on the reference setup. A cross-platform release matrix is not yet established. |
+
+These are subjective ratings from the initial review, not benchmark scores. Commit `7077814` completed the web milestone with WebGPU, WebGL2 fallback and the `keel web build`, `serve` and `run` commands. See the [README](../README.md) for the current build instructions.
+
+| Workload | Reported result |
+| --- | ---: |
+| GTX 1060, 10,000 bouncing sprites, simulation included | ~0.56 ms/frame |
+| GTX 1060, 100,000 bouncing sprites, simulation included | ~3.6 ms/frame |
+| `sprites`, WebGPU + WebGL2 fallback, wasm-opt | 2.1 MB WASM; 705 KB Brotli download |
+| `sprites`, WebGPU only, wasm-opt | 430 KB WASM; 181 KB Brotli download |
+| Headless Chrome, 10,000 sprites, CPU time per frame | WebGPU ~1.0 ms; WebGL2 ~1.5 ms |
+| Headless Chrome, 100,000 sprites, CPU time per frame | WebGPU ~12 ms; WebGL2 ~9.3 ms |
+| Localhost, navigation to first frame, including test adapter warm-up | ~300–580 ms |
+
+Browser measurements used a GTX 1060 at 60 Hz. CPU time is not the presented frame interval, and localhost startup does not predict cold loads over a network. Keep the fallback where browser coverage matters. Measure the cost of new runtime dependencies before accepting them. The next investment should be reproducible gameplay, not another round of sprite optimization without a measured bottleneck.
+
+## 2. Architecture
+
+| Layer | Responsibilities | Boundary |
+| --- | --- | --- |
+| Agent tools | Project context, API lookup, commands, diagnostics, scenarios, reports, optional MCP | Use the same operations from CLI and MCP. Keep developer tooling out of production WASM. |
+| Game | Scenes, prefabs, systems, rules, maps, animation, UI and content | Expose a small stable API. Register game-specific state explicitly. |
+| Runtime | Fixed-step simulation, rendering, input, audio, memory and platform integration | Keep simulation independent of windows, GPU, audio devices and OS APIs. |
+
+An agent implementing gameplay should not need to read `wgpu` internals. An agent optimizing rendering should still be able to use the lower-level interfaces. Human-readable names at authoring time can resolve to compact handles at load time instead of repeated string lookups per frame.
+
+## 3. Ten ways to reduce token use
+
+The commands, data formats and APIs below are **design proposals**, not a list of shipped features.
+
+### 1. Make common gameplay operations short
+
+```rust
+game.spawn("player")
+    .sprite("hero")
+    .position(100, 200)
+    .collider(24, 32)
+    .animation("idle");
+```
+
+The engine should handle asset upload, atlas coordinates, batching and render passes. Keep the API small enough for an agent to learn from a few working examples. Measure how many corrections real Rust code requires, not just its line count.
+
+### 2. Store content as readable, minimal differences
+
+```ron
+(
+    entities: [
+        (prefab: "player", pos: (100, 200)),
+        (prefab: "enemy", pos: (300, 200)),
+        (prefab: "enemy", pos: (400, 200)),
+    ],
+)
+```
+
+Omit defaults, avoid generated metadata in source files, use meaningful IDs where references need them and split large worlds by logical region. Compare RON and JSON on real edits before designing a new language. A balance adjustment should change a value, not rewrite a scene.
+
+### 3. Give a fresh session the right context
+
+```text
+$ keel context combat --budget 500
+System: combat   File: src/combat.rs
+Depends: army, terrain, morale
+Used by: battle, AI
+Tests: tests/combat.rs   Data: data/units.ron
+```
+
+Build a deterministic index from manifests, registered systems and declared dependencies. Return relevant locations first, mark omissions and allow expansion. No embedded language model is necessary. Document the tokenizer or estimate used for budgets.
+
+### 4. Inspect meaning before images
+
+```text
+$ keel inspect player --fields hp,pos
+hp=75 pos=320,180
+$ keel inspect province.bursa --fields owner,income,neighbors
+owner=ottomans income=12 neighbors=iznik,balikesir,kutahya
+```
+
+Games register fields such as `hp` or `income`; the engine supplies stable queries, filtering and bounded output. For a large world, summarize counts first and return individual records only on request.
+
+### 5. Replay gameplay by simulation tick
+
+```ron
+(
+    scene: "level_1", seed: 42,
+    steps: [
+        Hold("right", 60), Press("jump"), Wait(30),
+        Expect("player.grounded", false),
+        Wait(120), Expect("player.alive", true),
+    ],
+)
+```
+
+```text
+FAIL jump tick=90 player.grounded expected=false actual=true
+```
+
+`--frames` counts presented frames. A proposed `--ticks` must advance exactly the requested simulation steps without waiting for a display. Record inputs, seed, content version and stable state checkpoints. Report the first divergence. Do not assume a fixed clock alone guarantees identical floating-point results across targets.
+
+### 6. Return actionable diagnostics
+
+```text
+E101 scenes/forest.ron:24 unknown sprite "knigth"; did you mean "knight"?
+```
+
+Offer compact summaries for interactive use, versioned JSON for automation and verbose output for investigation. Group duplicate errors, surface the root location, retain raw logs and preserve non-zero exit codes. Do not break existing JSON consumers. JSON alone does not guarantee brevity.
+
+### 7. Escalate visual checks only as needed
+
+1. Inspect layout, visibility, clipping, overlap and viewport bounds.
+2. Render offscreen and compare pixels with adapter tolerance. Report changed bounds and unexpected changes outside the intended region.
+3. Capture a crop or scaled image for visual review. Use the full frame when composition or surrounding context matters.
+
+Proposed operations: `keel validate ui`, `keel visual diff`, `keel capture --entity player`. Numeric checks can detect clipping but cannot establish that the art direction works.
+
+### 8. Ship version-matched API knowledge
+
+`keel docs camera --example` should return the relevant signatures and one tested example. `keel new` should produce an immediately runnable project with short agent instructions, entry points and verification commands. Keep the full manual opt-in.
+
+### 9. Reload content without recompiling gameplay
+
+Start with balance tables, then scenes, UI, animation, maps, localization and textures as games require them. Validate changes before replacing live data. Preserve the last valid state on failure and make active content revisions explicit in replays.
+
+Keep Rust for the runtime and initially for custom logic. Compare a small Rust API plus data with embedded Lua only if measured compile delays, ownership errors or repeated edits justify the VM, new tooling and WASM cost.
+
+### 10. Use a small optional MCP interface
+
+Start with the CLI. If a client benefits from MCP, expose context, inspect, run, input, capture, test, diagnose and profile through the same implementation. Do not duplicate the agent's file tools or load hundreds of schemas into every session. Include tool descriptions in the token comparison.
+
+## 4. Performance and development budgets
+
+These are proposed targets, not guarantees. Pin hardware, browser, resolution, workload, build profile, cache state and network conditions before treating a result as a regression.
+
+| Runtime metric | Initial target |
+| --- | ---: |
+| 100,000 native sprites | < 5 ms/frame |
+| 10,000 browser sprites | < 8 ms/frame |
+| Representative web game, p95 frame interval | < 16.67 ms |
+| Empty web build, Brotli | < 1 MB preferred; < 2 MB acceptable |
+| Browser navigation to first visible frame | < 1 s under defined conditions |
+| Steady-state core loop | No avoidable heap allocations |
+| Replay on the same supported configuration | Matching state checkpoints |
+
+| Development metric | Initial target |
+| --- | ---: |
+| Data reload | < 100 ms |
+| Warm incremental build for a small change | < 2 s |
+| Basic headless scenario | < 500 ms |
+| Project context | < 500 tokens |
+| Successful test summary | < 50 tokens |
+| Simple diagnostic | < 150 tokens |
+| Entity query | < 100 tokens |
+| API lookup | < 300 tokens |
+
+## 5. Prove savings against other engines
+
+Compare Keel, Defold, Phaser and Godot on the same tasks: create a project, add movement, animate a character, add enemies, implement collision, display health and score, add game over, fix a seeded bug, adapt the UI to mobile and verify a web build.
+
+Use equivalent starting states, assets, task prompts, model, tool access, time limits and independent acceptance tests. Run repeated fresh sessions. Record input, cached input, output, tool calls, file reads, correction rounds, elapsed time, pass rate, build size and runtime performance. Count tool results when they enter the model context, not twice. Separate setup costs from incremental changes.
+
+```text
+tokens per verified feature = total input and output tokens across all attempts
+                              / number of independently accepted task instances
+```
+
+Include failed attempts and retries in the numerator. Count cached input once and report its share separately. Zero successes means no valid efficiency result. Publish per-task results as well as aggregates so easy tasks cannot hide failures.
+
+Initial comparative goal: **50% fewer tokens, 50% fewer tool calls and 50% less elapsed development time at equal or better success rates**. Report against each baseline separately. A 70–80% token reduction is a stretch goal, not a claim.
+
+## 6. What success looks like
+
+For a request to increase forest enemy speed by 15%, an agent should locate the balance table, change the relevant values, replay scenarios, run a defined test bot across seeds, check mobile layouts and compare frame times with a baseline. It should return the observed differences and evidence, not pages of logs. Without a representative bot, report scenario outcomes rather than claiming a human win rate.
+
+Allocate initial effort roughly across autonomy (35%), token efficiency (25%), runtime performance (20%) and game features (20%). Revisit the split after the first real game. The [roadmap](roadmap.md) turns these priorities into exit criteria.

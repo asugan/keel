@@ -1,0 +1,99 @@
+# Keel roadmap
+
+[Strategy and measurement targets](agent-native-report.md) · [Current usage](../README.md)
+
+**Next milestone (Phase 2):** make one gameplay scenario reproducible without a window. Measure agent costs from the first scenario onward, not just after all tooling ships.
+
+Checked items describe capabilities present in the reviewed working tree. Unchecked items are proposed work or verification still to record. Phase numbers indicate dependencies, not release dates. Close a phase with reproducible evidence, not a demo that needs someone watching it.
+
+## Phase 1 — Runtime foundation (complete, `7077814`)
+
+- [x] Separate the fixed-step core from GPU and window code.
+- [x] Render offscreen, capture PNGs and test pixels with adapter tolerance.
+- [x] Run a bounded native window session with a screenshot, timeout and JSON report.
+- [x] Add sprite batching, texture handling, Camera2d and a seeded stress example.
+- [x] Add web builds, WebGPU with WebGL2 fallback and a headless Chrome runner.
+- [x] Report compressed build sizes and page timings.
+- [x] Compare native and browser captures and record [startup, size and sprite measurements](agent-native-report.md#1-where-we-stand) for both browser backends.
+
+**Exit:** one example runs unattended on all three paths. Reports identify the actual backend and artifacts; visual checks tolerate normal GPU rounding. Use the [README commands](../README.md) as the starting point.
+
+## Phase 2 — Agent-driven gameplay
+
+Build the smallest complete loop first: **input → tick → inspect → assert → replay**.
+
+- [ ] Define tick-indexed input actions, a seed and a minimal simulation interface independent of rendering.
+- [ ] Add exact tick execution without sleeping or creating a window. Keep presented frames separate.
+- [ ] Record and replay inputs with seed, content revision and simulation configuration.
+- [ ] Register named state fields and compute stable state checkpoints in a defined order.
+- [ ] Add a scenario runner with timed actions, assertions and first-divergence reporting.
+- [ ] Standardize short diagnostics, stable error codes, JSON, verbose logs and exit status. Preserve existing report compatibility.
+- [ ] Add a proposed `keel verify` entry point for the project's required checks.
+- [ ] Capture an initial agent trace: prompt, tool usage, tokens, elapsed time, retries and acceptance result.
+
+**Exit:** replay the same movement scenario twice and compare checkpoints. Change one input and demonstrate a failing assertion at the expected tick. An agent can reproduce, fix and verify the failure without a GPU or human intervention.
+
+## Phase 3 — Minimal game authoring API
+
+- [ ] Generate a runnable project with a short `AGENTS.md`, one scene and one passing scenario.
+- [ ] Expose a small gameplay API over assets, sprites, animation, input and cameras. Hide GPU setup from normal game code.
+- [ ] Add named assets, atlas support, scenes, prefabs and validated content references.
+- [ ] Implement only the collision, text, UI and audio required by the first game.
+- [ ] Reload balance data without recompiling. Reject invalid edits without losing the previous valid configuration.
+- [ ] Ship tested examples and version-matched API lookup.
+- [ ] Measure incremental builds, reload latency, diagnostics and WASM size after dependency changes.
+
+**Exit:** a fresh agent creates a playable scene using only the public API and documentation, adjusts balance without rebuilding and verifies the result with a scenario.
+
+## Phase 4 — First complete game
+
+- [ ] Build an original small 2D arcade game outside the engine workspace using the public interface.
+- [ ] Include movement, enemies, collisions, score, animation, sound, menu, pause, game over and restart.
+- [ ] Support desktop and touch controls and verify layouts at multiple viewport sizes.
+- [ ] Run deterministic scenarios for the main loop, loss and restart; verify the browser build.
+- [ ] Record each engine source lookup, recurring compiler issue, manual intervention and expensive tool response.
+- [ ] Compare the game against the runtime and development budgets in the [report](agent-native-report.md).
+
+**Exit:** a fresh session can build, play, modify and verify the game without private engine knowledge. Rank remaining friction by measured token cost and failure frequency. Decide whether Rust plus data is sufficient before adding a scripting runtime.
+
+## Phase 5 — Reduce agent context and debugging costs
+
+Prioritize the most expensive tasks observed in Phase 4. Command names below are proposals.
+
+- [ ] `keel context`: bounded summaries, relevant dependencies, files and tests.
+- [ ] `keel inspect`: field selection, scene summaries and state differences since a checkpoint.
+- [ ] `keel diagnose` and `keel docs`: actionable errors and focused, tested examples.
+- [ ] Add UI bounds checks, tolerant visual diffs, cropped captures and full-frame escalation.
+- [ ] Support bounded control of a running development build. Keep debug interfaces out of release builds.
+- [ ] Compare a CLI-only workflow with a small optional MCP adapter and Pi skill. Include schema and instruction overhead.
+
+**Exit:** replay the same tasks from Phase 4 in fresh sessions. Show which tools cut tokens or retries without lowering acceptance rates. Verify that development tooling does not inflate the production web bundle.
+
+## Phase 6 — Comparative benchmarks
+
+- [ ] Create equivalent fixtures and acceptance tests for Keel, Defold, Phaser and Godot.
+- [ ] Cover project creation, movement, animation, enemies, collision, HUD, game over, bug repair, mobile layout and web delivery.
+- [ ] Pin the model, task prompts, environment, budgets and repetition count. Separate fresh-project and incremental tasks.
+- [ ] Publish per-task success rates, tokens per verified feature, cache usage, tool calls, retries, elapsed time, build size, memory and frame-time distributions.
+- [ ] Automate regression checks for stable workloads and retain baseline artifacts. Include automatic fallback with WebGPU unavailable, not just forced WebGL2.
+
+**Exit:** publish reproducible results, including failed attempts and missed targets. Evaluate the proposed 50% reductions in tokens, tool calls and time against each engine separately, with equal or better task success. Do not claim savings without evidence.
+
+## Phase 7 — Production readiness
+
+- [ ] Add save/load with migration tests, localization and accessible, responsive UI as needed.
+- [ ] Validate tilemaps, larger worlds, culling, asset compression and streaming against realistic workloads.
+- [ ] Verify portal delivery, including CrazyGames integration where applicable.
+- [ ] Extend automated build and smoke-test coverage to Windows, macOS, Android and iOS alongside Linux and web.
+- [ ] Package versioned releases, examples, documentation and reproducible CI checks.
+
+**Exit:** every advertised platform has a repeatable build and a verified gameplay smoke test. Demonstrate a representative strategy workload before considering migration of an existing large game such as Eternal Conquest.
+
+## Rules for every phase
+
+- Keep simulation headless, deterministic and independent of platform APIs.
+- Require an automated behavioral check for each feature and pixel evidence for rendering changes.
+- Return a short result first; make details available without repeating the run.
+- Keep source data readable and diffs local. Prefer stable interfaces over engine source exploration.
+- Track runtime cost and agent cost separately. Do not trade correctness for fewer tokens.
+- Follow the repository's [validation instructions](../AGENTS.md) before closing work.
