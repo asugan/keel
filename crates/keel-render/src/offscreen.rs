@@ -1,13 +1,11 @@
 use crate::Gpu;
 #[cfg(not(target_arch = "wasm32"))]
-use crate::{Color, Image, RenderError};
+use crate::{Color, Image, RenderError, readback::Readback};
 
 /// A texture to render into without a window, readable back as an [`Image`].
 pub struct OffscreenTarget {
     texture: wgpu::Texture,
     view: wgpu::TextureView,
-    width: u32,
-    height: u32,
 }
 
 impl OffscreenTarget {
@@ -32,20 +30,15 @@ impl OffscreenTarget {
             texture_binding_view_dimension: None,
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        Self {
-            texture,
-            view,
-            width,
-            height,
-        }
+        Self { texture, view }
     }
 
     pub fn width(&self) -> u32 {
-        self.width
+        self.texture.width()
     }
 
     pub fn height(&self) -> u32 {
-        self.height
+        self.texture.height()
     }
 
     pub fn format(&self) -> wgpu::TextureFormat {
@@ -72,42 +65,17 @@ impl OffscreenTarget {
         clear: Color,
         draw: impl FnOnce(&mut wgpu::RenderPass<'_>),
     ) -> Result<Image, RenderError> {
-        let device = gpu.device();
-        let oom_scope = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
-        let validation_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("keel offscreen frame"),
-        });
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("keel offscreen pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(clear.into()),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
+        let scopes = crate::gpu::ErrorScopes::push(gpu.device());
+        let mut encoder = gpu
+            .device()
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("keel offscreen frame"),
             });
-            draw(&mut pass);
-        }
-        let readback = self.encode_readback(device, &mut encoder);
+        crate::pass::clear_and_draw(&mut encoder, &self.view, clear, draw);
+        let readback = Readback::record(gpu.device(), &mut encoder, &self.texture)?;
         gpu.queue().submit([encoder.finish()]);
-
-        if let Some(err) = pollster::block_on(validation_scope.pop()) {
-            return Err(err.into());
-        }
-        if let Some(err) = pollster::block_on(oom_scope.pop()) {
-            return Err(err.into());
-        }
-        readback.finish(gpu, self.width, self.height)
+        scopes.pop()?;
+        readback.finish(gpu)
     }
 
     /// Reads the current contents of the target back from the GPU.
@@ -121,104 +89,8 @@ impl OffscreenTarget {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("keel offscreen readback"),
             });
-        let readback = self.encode_readback(gpu.device(), &mut encoder);
+        let readback = Readback::record(gpu.device(), &mut encoder, &self.texture)?;
         gpu.queue().submit([encoder.finish()]);
-        readback.finish(gpu, self.width, self.height)
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    fn encode_readback(
-        &self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-    ) -> Readback {
-        let padded_row = padded_bytes_per_row(self.width);
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("keel readback buffer"),
-            size: u64::from(padded_row) * u64::from(self.height),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        encoder.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo {
-                texture: &self.texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(padded_row),
-                    rows_per_image: Some(self.height),
-                },
-            },
-            wgpu::Extent3d {
-                width: self.width,
-                height: self.height,
-                depth_or_array_layers: 1,
-            },
-        );
-        Readback { buffer, padded_row }
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-struct Readback {
-    buffer: wgpu::Buffer,
-    padded_row: u32,
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-impl Readback {
-    fn finish(self, gpu: &Gpu, width: u32, height: u32) -> Result<Image, RenderError> {
-        let (tx, rx) = std::sync::mpsc::channel();
-        self.buffer
-            .map_async(wgpu::MapMode::Read, .., move |result| {
-                // The receiver only goes away if this function already returned.
-                let _ = tx.send(result);
-            });
-        gpu.device()
-            .poll(wgpu::PollType::wait_indefinitely())
-            .map_err(|err| RenderError::Readback(err.to_string()))?;
-        rx.recv()
-            .map_err(|_| RenderError::Readback("map callback never ran".into()))?
-            .map_err(|err| RenderError::Readback(err.to_string()))?;
-
-        let row = width as usize * 4;
-        let mut pixels = Vec::with_capacity(row * height as usize);
-        {
-            let mapped = self
-                .buffer
-                .get_mapped_range(..)
-                .map_err(|err| RenderError::Readback(err.to_string()))?;
-            for chunk in mapped.chunks_exact(self.padded_row as usize) {
-                pixels.extend_from_slice(&chunk[..row]);
-            }
-        }
-        self.buffer.unmap();
-        Ok(Image::from_rgba8(width, height, pixels))
-    }
-}
-
-/// Texture-to-buffer copies need rows aligned to 256 bytes.
-#[cfg(not(target_arch = "wasm32"))]
-fn padded_bytes_per_row(width: u32) -> u32 {
-    let unpadded = width * 4;
-    let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-    unpadded.div_ceil(align) * align
-}
-
-#[cfg(test)]
-mod tests {
-    use super::padded_bytes_per_row;
-
-    #[test]
-    fn rows_are_padded_to_256_bytes() {
-        assert_eq!(padded_bytes_per_row(1), 256);
-        assert_eq!(padded_bytes_per_row(64), 256);
-        assert_eq!(padded_bytes_per_row(65), 512);
-        assert_eq!(padded_bytes_per_row(256), 1024);
+        readback.finish(gpu)
     }
 }

@@ -9,6 +9,8 @@ pub enum RenderError {
     NoAdapter(String),
     /// The adapter refused to create a device.
     Device(String),
+    /// Creating or using a window surface failed.
+    Surface(String),
     /// wgpu validation failed: the API was used incorrectly.
     Validation(String),
     /// The GPU ran out of memory.
@@ -29,6 +31,7 @@ impl fmt::Display for RenderError {
                  WGPU_ADAPTER_NAME=llvmpipe (software Vulkan, needs mesa-vulkan-drivers)"
             ),
             Self::Device(msg) => write!(f, "could not create GPU device: {msg}"),
+            Self::Surface(msg) => write!(f, "window surface error: {msg}"),
             Self::Validation(msg) => write!(f, "wgpu validation error: {msg}"),
             Self::OutOfMemory(msg) => write!(f, "GPU out of memory: {msg}"),
             Self::Readback(msg) => write!(f, "GPU readback failed: {msg}"),

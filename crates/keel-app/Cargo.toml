@@ -1,0 +1,23 @@
+[package]
+name = "keel-app"
+description = "Window, event loop and game loop for the Keel engine, built on winit."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+keel-core = { path = "../keel-core" }
+keel-render = { path = "../keel-render" }
+# Default features minus the Adwaita title font: Wayland client-side
+# decorations without bundling a font renderer.
+winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen", "wayland-csd-adwaita-notitle"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+pollster = "1.0.3"
+
+[[test]]
+name = "window"
+harness = false
+
+[lints]
+workspace = true

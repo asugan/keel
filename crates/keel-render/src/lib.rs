@@ -15,6 +15,9 @@
 //! # Ok::<(), keel_render::RenderError>(())
 //! ```
 //!
+//! For windows, [`Gpu::with_window`] creates the GPU together with a
+//! [`WindowSurface`]; the `keel-app` crate does this for you.
+//!
 //! Adapter selection follows the standard wgpu environment variables:
 //! `WGPU_BACKEND` (e.g. `vulkan`, `gl`), `WGPU_ADAPTER_NAME` (substring, e.g.
 //! `llvmpipe` for the software Vulkan driver) and `WGPU_POWER_PREF`.
@@ -25,12 +28,17 @@ mod error;
 mod gpu;
 mod image;
 mod offscreen;
+mod pass;
+#[cfg(not(target_arch = "wasm32"))]
+mod readback;
+mod surface;
 
 pub use color::Color;
 pub use error::RenderError;
 pub use gpu::{AdapterSummary, Gpu};
 pub use image::Image;
 pub use offscreen::OffscreenTarget;
+pub use surface::{FrameOutcome, SkipReason, SurfaceOptions, WindowSurface};
 
 /// Re-exported so games and tools can write custom passes against the same
 /// wgpu version Keel uses.

@@ -1,0 +1,191 @@
+use std::fmt::Write as _;
+use std::path::PathBuf;
+
+/// Summary of a run, printed as one JSON line for agents and CI.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RunReport {
+    pub adapter: String,
+    pub backend: String,
+    pub device_type: String,
+    pub surface_format: String,
+    pub present_mode: String,
+    /// Final window size in physical pixels.
+    pub width: u32,
+    pub height: u32,
+    pub scale_factor: f64,
+    /// Frames drawn and presented.
+    pub frames: u64,
+    /// Frames skipped (minimised, occluded, swapchain rebuilt).
+    pub skipped: u64,
+    /// Fixed simulation steps run.
+    pub ticks: u64,
+    /// From calling `run` to the first presented frame.
+    pub startup_ms: f64,
+    pub elapsed_ms: f64,
+    /// Time between presented frames (includes waiting for vsync).
+    pub frame_interval: FrameStats,
+    /// CPU time spent in update and render per frame.
+    pub frame_cpu: FrameStats,
+    pub screenshot: Option<PathBuf>,
+    /// Why the run did not finish normally, if it did not.
+    pub error: Option<String>,
+}
+
+/// Millisecond statistics over a set of frames.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct FrameStats {
+    pub avg_ms: f64,
+    pub p95_ms: f64,
+    pub max_ms: f64,
+}
+
+impl FrameStats {
+    pub fn from_samples(samples_ms: &[f64]) -> Self {
+        if samples_ms.is_empty() {
+            return Self::default();
+        }
+        let mut sorted = samples_ms.to_vec();
+        sorted.sort_by(f64::total_cmp);
+        let p95_index = ((sorted.len() as f64 * 0.95).ceil() as usize).clamp(1, sorted.len()) - 1;
+        Self {
+            avg_ms: sorted.iter().sum::<f64>() / sorted.len() as f64,
+            p95_ms: sorted[p95_index],
+            max_ms: sorted[sorted.len() - 1],
+        }
+    }
+
+    fn write_json(&self, out: &mut String) {
+        let _ = write!(
+            out,
+            "{{\"avg_ms\":{:.3},\"p95_ms\":{:.3},\"max_ms\":{:.3}}}",
+            self.avg_ms, self.p95_ms, self.max_ms
+        );
+    }
+}
+
+impl RunReport {
+    /// The report as a single line of JSON.
+    pub fn to_json(&self) -> String {
+        let mut out = String::from("{");
+        let field = |out: &mut String, name: &str| {
+            if out.len() > 1 {
+                out.push(',');
+            }
+            write_str(out, name);
+            out.push(':');
+        };
+        for (name, value) in [
+            ("adapter", &self.adapter),
+            ("backend", &self.backend),
+            ("device_type", &self.device_type),
+            ("surface_format", &self.surface_format),
+            ("present_mode", &self.present_mode),
+        ] {
+            field(&mut out, name);
+            write_str(&mut out, value);
+        }
+        for (name, value) in [
+            ("width", u64::from(self.width)),
+            ("height", u64::from(self.height)),
+            ("frames", self.frames),
+            ("skipped", self.skipped),
+            ("ticks", self.ticks),
+        ] {
+            field(&mut out, name);
+            let _ = write!(out, "{value}");
+        }
+        for (name, value) in [
+            ("scale_factor", self.scale_factor),
+            ("startup_ms", self.startup_ms),
+            ("elapsed_ms", self.elapsed_ms),
+        ] {
+            field(&mut out, name);
+            let _ = write!(out, "{value:.3}");
+        }
+        field(&mut out, "frame_interval");
+        self.frame_interval.write_json(&mut out);
+        field(&mut out, "frame_cpu");
+        self.frame_cpu.write_json(&mut out);
+        field(&mut out, "screenshot");
+        match &self.screenshot {
+            Some(path) => write_str(&mut out, &path.to_string_lossy()),
+            None => out.push_str("null"),
+        }
+        field(&mut out, "error");
+        match &self.error {
+            Some(err) => write_str(&mut out, err),
+            None => out.push_str("null"),
+        }
+        out.push('}');
+        out
+    }
+}
+
+/// Writes `s` as a JSON string literal.
+pub(crate) fn write_str(out: &mut String, s: &str) {
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if u32::from(c) < 0x20 => {
+                let _ = write!(out, "\\u{:04x}", u32::from(c));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stats_over_samples() {
+        let samples: Vec<f64> = (1..=100).map(f64::from).collect();
+        let s = FrameStats::from_samples(&samples);
+        assert_eq!(s.avg_ms, 50.5);
+        assert_eq!(s.p95_ms, 95.0);
+        assert_eq!(s.max_ms, 100.0);
+        assert_eq!(FrameStats::from_samples(&[]), FrameStats::default());
+    }
+
+    #[test]
+    fn strings_are_escaped() {
+        let mut out = String::new();
+        write_str(&mut out, "a\"b\\c\nd\u{1}é");
+        assert_eq!(out, r#""a\"b\\c\nd\u0001é""#);
+    }
+
+    #[test]
+    fn report_is_one_json_object() {
+        let report = RunReport {
+            adapter: "GPU \"X\"".into(),
+            backend: "Vulkan".into(),
+            device_type: "DiscreteGpu".into(),
+            surface_format: "Bgra8UnormSrgb".into(),
+            present_mode: "Fifo".into(),
+            width: 10,
+            height: 20,
+            scale_factor: 1.0,
+            frames: 3,
+            skipped: 0,
+            ticks: 3,
+            startup_ms: 1.0,
+            elapsed_ms: 2.0,
+            frame_interval: FrameStats::default(),
+            frame_cpu: FrameStats::default(),
+            screenshot: None,
+            error: Some("boom".into()),
+        };
+        let json = report.to_json();
+        assert!(json.starts_with("{\"adapter\":\"GPU \\\"X\\\"\","));
+        assert!(json.contains(",\"frames\":3,"));
+        assert!(json.contains(",\"screenshot\":null,\"error\":\"boom\"}"));
+        assert!(!json.contains('\n'));
+    }
+}

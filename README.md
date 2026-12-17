@@ -23,9 +23,33 @@ Keel has no editor and no GUI tooling. Everything is code, plain-text data and c
 | Path | Purpose |
 |---|---|
 | `crates/keel-core` | Platform-independent core: clock, simulation loop. No window, GPU or audio. |
-| `crates/keel-render` | wgpu rendering. Offscreen targets read back as images and saved as PNG. |
+| `crates/keel-render` | wgpu rendering: offscreen targets read back as PNG, window surfaces with frame capture. |
+| `crates/keel-app` | winit window, event loop and fixed-step game loop. Implement `Game`, call `run`. |
 
 Planned crates: `keel-audio`, `keel-cli`, `keel-mcp`.
+
+## Running a game
+
+```sh
+cargo run -p keel-app --example triangle
+```
+
+Every Keel game accepts the same options, so agents and CI can run it unattended:
+
+```sh
+cargo run -p keel-app --example triangle -- --frames 60 --size 480x270 --screenshot target/keel/window.png
+```
+
+| Option | Effect |
+|---|---|
+| `--frames N` | Exit after N presented frames. The window is not resizable, so tiling window managers keep the size. |
+| `--screenshot PATH` | Save the last presented frame as PNG (implies `--frames 60`). |
+| `--size WxH` | Window size in logical pixels. |
+| `--no-vsync` | Present as fast as possible, for measuring frame cost. |
+| `--timeout SECS` | Fail if the frames are not reached in time (default 30 with `--frames`). |
+| `--json` | Print the report (implied by `--frames`). |
+
+On exit the game prints one JSON line: adapter, surface format, present mode, size, frames, simulation ticks, startup time, frame interval and CPU time statistics, screenshot path and error. The exit code is non-zero on failure.
 
 ## Headless rendering
 
