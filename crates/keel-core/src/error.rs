@@ -44,6 +44,19 @@ pub enum SimError {
         recorded: Option<String>,
         current: Option<String>,
     },
+    /// A replay checkpoint for a tick the replay never reaches.
+    CheckpointAfterEnd {
+        tick: u64,
+        ticks: u64,
+    },
+    /// Playing a replay back did not reproduce its checkpoints.
+    Diverged(crate::Divergence),
+    /// A state field pattern that matches no registered field.
+    UnknownField {
+        name: String,
+        /// The registered names, shortened.
+        fields: String,
+    },
 }
 
 impl fmt::Display for SimError {
@@ -90,6 +103,14 @@ impl fmt::Display for SimError {
                     rev(recorded),
                     rev(current)
                 )
+            }
+            Self::CheckpointAfterEnd { tick, ticks } => write!(
+                f,
+                "checkpoint at tick {tick} is never reached: the replay ends after {ticks} ticks"
+            ),
+            Self::Diverged(divergence) => divergence.fmt(f),
+            Self::UnknownField { name, fields } => {
+                write!(f, "unknown state field {name:?} (fields: {fields})")
             }
         }
     }

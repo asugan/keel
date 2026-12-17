@@ -31,6 +31,8 @@ pub struct RunArgs {
     pub size: Option<(u32, u32)>,
     pub backend: Option<String>,
     pub settings: Vec<(String, String)>,
+    /// State fields to report, passed through as `fields=`.
+    pub fields: Option<String>,
     pub headful: bool,
     pub timeout: Duration,
 }
@@ -132,6 +134,7 @@ impl RunArgs {
             size: None,
             backend: None,
             settings: Vec::new(),
+            fields: None,
             headful: false,
             timeout: Duration::from_secs(60),
         };
@@ -176,6 +179,7 @@ impl RunArgs {
                         })?;
                     run.settings.push((key.into(), val.into()));
                 }
+                "--fields" => run.fields = Some(value()?.into()),
                 "--headful" => run.headful = true,
                 "--timeout" => {
                     let v = value()?;
@@ -209,6 +213,9 @@ impl RunArgs {
         }
         if let Some(backend) = &self.backend {
             pairs.push(("backend".into(), backend.clone()));
+        }
+        if let Some(fields) = &self.fields {
+            pairs.push(("fields".into(), fields.clone()));
         }
         // The page waits on the browser; the CLI enforces the timeout.
         pairs.push(("timeout".into(), self.timeout.as_secs_f64().to_string()));
@@ -258,6 +265,8 @@ mod tests {
             "a.png",
             "--backend",
             "webgl2",
+            "--fields",
+            "box,speed",
             "--setting",
             "KEEL_SPRITES=100 000",
             "--timeout",
@@ -266,8 +275,8 @@ mod tests {
         .unwrap();
         assert_eq!(
             r.query(),
-            "?frames=10&KEEL_REPORT=1&screenshot=shot.png&backend=webgl2&timeout=5\
-             &KEEL_SPRITES=100%20000"
+            "?frames=10&KEEL_REPORT=1&screenshot=shot.png&backend=webgl2&fields=box%2Cspeed\
+             &timeout=5&KEEL_SPRITES=100%20000"
         );
     }
 

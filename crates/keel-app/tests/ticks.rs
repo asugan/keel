@@ -3,10 +3,12 @@
 
 use std::path::PathBuf;
 
-use keel_app::{Config, Context, Game, KeyCode, Setup, Simulation, Tick, wgpu};
+use keel_app::{Config, Context, Game, Inspector, KeyCode, Setup, Simulation, Tick, Value, wgpu};
 
 struct Counter {
     ticks: u64,
+    /// Ticks with jump held.
+    airborne: u64,
 }
 
 impl Simulation for Counter {
@@ -16,12 +18,29 @@ impl Simulation for Counter {
     fn new(setup: &mut Setup<'_>) -> Self {
         Counter {
             ticks: setup.setting("KEEL_TEST_START", 0),
+            airborne: 0,
         }
     }
 
-    fn step(&mut self, _: &mut Tick<'_>) {
+    fn step(&mut self, tick: &mut Tick<'_>) {
         self.ticks += 1;
+        self.airborne += u64::from(tick.input.held("jump"));
     }
+
+    fn inspect(&self, s: &mut Inspector<'_>) {
+        s.field("ticks", self.ticks);
+        s.field("airborne", self.airborne);
+    }
+}
+
+/// The replay text with each `check` line's hash left out.
+fn without_hashes(text: &str) -> String {
+    text.lines()
+        .map(|line| match line.strip_prefix("check ") {
+            Some(rest) => format!("check {}\n", rest.split(' ').next().unwrap()),
+            None => format!("{line}\n"),
+        })
+        .collect()
 }
 
 fn config(args: &[&str]) -> Config {
@@ -39,6 +58,35 @@ fn runs_exact_ticks_and_reports() {
     assert_eq!(report.seed, 5);
     assert_eq!(report.sim_seconds, 1.5);
     assert!(report.settings.is_empty());
+    assert_eq!(report.checkpoint.map(|c| c.tick), Some(90));
+    assert_eq!(
+        (report.checks, report.diverged_at, report.state),
+        (0, None, None)
+    );
+}
+
+#[test]
+fn reports_selected_state_fields() {
+    let report = keel_app::run_ticks::<Counter>(&config(&["--ticks", "90", "--fields", "ticks"]));
+    assert_eq!(report.error, None);
+    let state = report.state.unwrap();
+    assert_eq!(state.to_string(), "ticks=90\n");
+    assert_eq!(state.get("ticks"), Some(&Value::UInt(90)));
+    assert!(report_json_has(
+        &["--ticks", "1", "--fields", "*"],
+        r#""state":{"ticks":1,"airborne":0}"#
+    ));
+
+    let report = keel_app::run_ticks::<Counter>(&config(&["--ticks", "1", "--fields", "hp"]));
+    assert_eq!(
+        report.error.as_deref(),
+        Some("--fields: unknown state field \"hp\" (fields: ticks, airborne)")
+    );
+}
+
+fn report_json_has(args: &[&str], part: &str) -> bool {
+    let json = keel_app::run_ticks::<Counter>(&config(args)).to_json();
+    json.contains(part) || panic!("{part} not in {json}")
 }
 
 /// A fresh directory for one test's files.
@@ -67,10 +115,13 @@ fn records_a_headless_run() {
     ]));
     assert_eq!(report.error, None);
     assert_eq!(report.record.as_deref(), Some(out.as_path()));
+    let text = std::fs::read_to_string(&out).unwrap();
     assert_eq!(
-        std::fs::read_to_string(&out).unwrap(),
-        "keel-replay 1\nseed 9\ntick_hz 60\nticks 30\n"
+        without_hashes(&text),
+        "keel-replay 1\nseed 9\ntick_hz 60\nticks 30\ncheck 0\ncheck 30\n"
     );
+    let last = report.checkpoint.unwrap().to_string();
+    assert!(text.ends_with(&format!("check {last}\n")), "{text}");
     std::fs::remove_dir_all(dir).ok();
 }
 
@@ -90,7 +141,24 @@ fn plays_a_replay_back_and_records_it_again() {
     assert_eq!(report.content.as_deref(), Some("rev-2"));
     assert_eq!((report.ticks, report.inputs), (20, 2));
     assert_eq!(report.replay.as_deref(), Some(input.as_path()));
-    assert_eq!(std::fs::read_to_string(&output).unwrap(), text);
+    let recorded = std::fs::read_to_string(&output).unwrap();
+    assert_eq!(
+        without_hashes(&recorded),
+        "keel-replay 1\nseed 3\ntick_hz 30\ncontent rev-2\nticks 20\n\
+         check 0\n0 +jump\n5 -jump\ncheck 20\n"
+    );
+
+    // The recording plays back with both checkpoints matched and records
+    // itself again.
+    std::fs::write(&input, &recorded).unwrap();
+    let mut c = config(&["--replay", arg(&input), "--record", arg(&output)]);
+    c.content = Some("rev-2".into());
+    let report = keel_app::run_ticks::<Counter>(&c);
+    assert_eq!(
+        (report.error, report.checks, report.diverged_at),
+        (None, 2, None)
+    );
+    assert_eq!(std::fs::read_to_string(&output).unwrap(), recorded);
 
     // --ticks stops early or runs on past the end.
     for (ticks, inputs) in [("4", 1), ("8", 2), ("50", 2)] {
@@ -101,6 +169,47 @@ fn plays_a_replay_back_and_records_it_again() {
         assert_eq!(report.ticks.to_string(), ticks);
         assert_eq!(report.inputs, inputs);
     }
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn an_edited_replay_reports_where_it_diverges() {
+    let dir = scratch("diverge");
+    let original = dir.join("original.replay");
+    let mut c = config(&["--ticks", "120", "--record", arg(&original)]);
+    c.seed = 4;
+    assert_eq!(keel_app::run_ticks::<Counter>(&c).error, None);
+    let input = dir.join("edited.replay");
+    let text = std::fs::read_to_string(&original).unwrap();
+    // Counter takes no input, so add a jump between the checkpoints at 60 and 120.
+    let edited = text.replace("\ncheck 120 ", "\n70 +jump\n80 -jump\ncheck 120 ");
+    assert_ne!(edited, text);
+    std::fs::write(&input, edited).unwrap();
+    let output = dir.join("again.replay");
+
+    let report = keel_app::run_ticks::<Counter>(&config(&[
+        "--replay",
+        arg(&input),
+        "--record",
+        arg(&output),
+        "--fields",
+        "airborne",
+    ]));
+    assert_eq!((report.checks, report.diverged_at), (2, Some(120)));
+    let error = report.error.unwrap().replace(arg(&input), "edited.replay");
+    assert_eq!(
+        error,
+        "replay edited.replay: state diverged from the replay at checkpoint 120: one of \
+         ticks 60..=119 ran differently (checkpoint 60 matched). If the change is intended, \
+         record the replay again: --replay edited.replay --record PATH"
+    );
+    // The run still went to the end, reported and recorded fresh checkpoints.
+    assert_eq!(report.ticks, 120);
+    assert_eq!(report.state.unwrap().to_string(), "airborne=10\n");
+    let again = std::fs::read_to_string(&output).unwrap();
+    let report = keel_app::run_ticks::<Counter>(&config(&["--replay", arg(&output)]));
+    assert_eq!((report.error, report.checks), (None, 3));
+    assert!(again.contains("70 +jump\n80 -jump\n"));
     std::fs::remove_dir_all(dir).ok();
 }
 

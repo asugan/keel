@@ -23,7 +23,7 @@ Keel is designed for agents that **build games**, not for running a language mod
 | Fewer tokens | Return a short answer first. Make detailed logs and images available when the agent needs them. Count retries and failed attempts, too. |
 | Fast games | Keep the simulation independent of the GPU, batch sprites and measure frame times and web download sizes. |
 
-**Early development.** Keel starts with 2D rendering. The runtime, native and browser examples, offscreen rendering and capture tools work today. So do headless simulation ticks, tick-indexed input and plain-text input replays. Next in [reproducible gameplay](docs/roadmap.md#phase-2--agent-driven-gameplay): state checkpoints and scenario tests. A high-level game API and MCP integration are not available yet.
+**Early development.** Keel starts with 2D rendering. The runtime, native and browser examples, offscreen rendering and capture tools work today. So do headless simulation ticks, tick-indexed input, plain-text input replays, named state fields and state checkpoints. Next in [reproducible gameplay](docs/roadmap.md#phase-2--agent-driven-gameplay): scenario tests. A high-level game API and MCP integration are not available yet.
 
 ## Quickstart
 
@@ -67,8 +67,9 @@ cargo test -p keel-render --test sprites
 | --- | --- |
 | `--ticks N` | Run exactly N simulation ticks headless (no window, no GPU), print a report and exit. |
 | `--seed N` | Seed the simulation's generator. Defaults to 0. |
-| `--record PATH` | Write the run's seed, tick rate, settings, content revision and input to a replay file when it ends, windowed or headless. |
-| `--replay PATH` | Play a replay file back headless. Add `--frames N` or `--screenshot` to watch it in a window, or `--ticks N` to stop early or continue past the end. Cannot be combined with `--seed`. |
+| `--record PATH` | Write the run's seed, tick rate, settings, content revision, input and state checkpoints to a replay file when it ends, windowed or headless. |
+| `--replay PATH` | Play a replay file back headless and check its checkpoints. Add `--frames N` or `--screenshot` to watch it in a window, or `--ticks N` to stop early or continue past the end. Cannot be combined with `--seed`. |
+| `--fields LIST` | Report these state fields after the last tick: comma-separated names or groups, `*` for all. |
 | `--frames N` | Exit after N presented frames and keep the window size fixed. This is not a simulation tick count. |
 | `--screenshot PATH` | Save the final frame as a PNG. Defaults to 60 frames if no count is given. |
 | `--size WxH` | Set the window size in logical pixels. |
@@ -115,6 +116,7 @@ The output directory contains `index.html`, `game.js` and `game_bg.wasm`. Browse
 ```sh
 cargo run -p keel-cli -- web run --example sprites --backend webgpu
 cargo run -p keel-cli -- web run --example sprites --backend webgl2 --setting KEEL_SPRITES=100000
+cargo run -p keel-cli -- web run --example mover --fields box
 ```
 
 For a WebGPU-only deployment, add `--no-default-features` to `web build`. This removes the fallback, so check your target browsers first.
@@ -131,21 +133,24 @@ Start with [mover](crates/keel-app/examples/mover.rs) for input and interpolatio
 | --- | --- |
 | `Simulation::ACTIONS`, `SETTINGS` | Declare the input actions and settings the simulation reads. Undeclared names are errors. |
 | `Simulation::new`, `step` | Build the initial state from the seed and settings. Advance one tick from that tick's input. |
+| `Simulation::inspect` | Register the state fields by name, in a fixed order: everything later ticks depend on. Tests, reports and checkpoints read them. |
 | `Game::BINDINGS` | Map physical keys to actions, e.g. `(KeyCode::KeyA, "left")`. |
 | `Game::new` | Create the sprite batch and upload textures. |
 | `Game::prepare` | Read the simulation (`frame.sim`, `frame.alpha` for interpolation), queue sprites and upload the batch. |
 | `Game::render` | Draw only. WebGL2 capture can call this twice for the same frame. |
 
 ```sh
-# Exactly 600 ticks (10 simulated seconds) without a window or GPU:
-cargo run -q -p keel-app --example mover -- --ticks 600 --seed 7
+# Exactly 600 ticks (10 simulated seconds) without a window or GPU, then the box's fields:
+cargo run -q -p keel-app --example mover -- --ticks 600 --seed 7 --fields box
 ```
 
 ```json
-{"seed":7,"tick_hz":60,"content":null,"settings":{},"ticks":600,"inputs":0,"sim_seconds":10.000,"elapsed_ms":0.044,"replay":null,"record":null,"error":null}
+{"seed":7,"tick_hz":60,"content":null,"settings":{},"ticks":600,"inputs":0,"sim_seconds":10.000,"elapsed_ms":0.076,"checkpoint":"e3078d78a0bcbac4","checks":0,"diverged_at":null,"state":{"box.x":159.71283,"box.y":89.30365},"replay":null,"record":null,"error":null}
 ```
 
-In tests, drive a [`Session`](crates/keel-core/src/sim.rs) directly. Schedule input at exact ticks, run and assert on the state. Same seed and same input give identical state ([example](crates/keel-core/tests/session.rs)).
+`checkpoint` hashes the state after the last tick. A browser build reports the same checkpoint as a native one after the same number of ticks. This was checked with `mover` at 28, 58 and 60 ticks on WebGPU and WebGL2.
+
+In tests, drive a [`Session`](crates/keel-core/src/sim.rs) directly. Schedule input at exact ticks, run and assert on the state, by field or by name. Same seed and same input give identical state ([example](crates/keel-core/tests/session.rs)).
 
 ```rust
 let mut session = Session::<Mover>::new(SimConfig::new(7))?;
@@ -153,21 +158,42 @@ session.schedule(10, "right", Edge::Press)?;
 session.schedule(70, "right", Edge::Release)?;
 session.run(120);
 assert!(session.sim().position[0] > 200.0);
+assert_eq!(session.state().get("speed"), Some(&Value::F32(90.0)));
 ```
+
+### State fields and checkpoints
+
+`Simulation::inspect` lists the state, one named field at a time. `group` and `list` build dotted names such as `player.hp` or `enemy.3.x`:
+
+```rust
+fn inspect(&self, s: &mut Inspector<'_>) {
+    s.group("box", |s| {
+        s.field("x", self.position[0]);
+        s.field("y", self.position[1]);
+    });
+    s.field("speed", self.speed);
+}
+```
+
+`session.state()` returns the fields in that order (`name=value` lines when printed); `select(&["box"])` keeps a group, and `diff` lists what changed between two states. A [`Checkpoint`](crates/keel-core/src/state.rs) hashes the fields, the generator and the held actions. Leave out what is only kept for drawing; what is left out is not compared. A session takes a checkpoint at tick 0 and then once per simulated second. Each costs about 13 ns per field (9 ms for the 700,000 fields of 100,000 sprites).
 
 ### Record and replay
 
-Every session records the inputs that changed something. A [`Replay`](crates/keel-core/src/replay.rs) holds the seed, tick rate, settings, content revision, length and those inputs. Its text form is short enough to read, diff and write by hand:
+Every session records the inputs that changed something. A [`Replay`](crates/keel-core/src/replay.rs) holds the seed, tick rate, settings, content revision, length, those inputs and the checkpoints. Its text form is short enough to read, diff and write by hand. `check` lines are optional, so a hand-written replay can leave them out:
 
 ```text
 keel-replay 1
 seed 7
 tick_hz 60
 setting KEEL_SPEED 120
-ticks 600
-# tick, then +action (press) or -action (release)
+ticks 180
+# tick, then +action (press) or -action (release); check TICK HASH = state after TICK ticks
+check 0 dc64e0544d585401
 0 +right
+check 60 1eed88570d875f3e
+check 120 cb9bfaf4295942ac
 120 -right +down
+check 180 a1090c6397664d45
 ```
 
 ```sh
@@ -177,7 +203,13 @@ cargo run -q -p keel-app --example mover -- --replay mover.replay --record again
 cargo run -q -p keel-app --example mover -- --replay mover.replay --frames 300
 ```
 
-In tests, `session.replay()` captures a run and `replay.run::<Mover>()?` plays it back. Playback gives bit-identical state on the same build and target ([example](crates/keel-core/tests/replay.rs)). Settings come from the replay, not the environment. Set `Config::content` to the revision of your game data. Keel refuses to play a replay recorded with another revision. Browsers cannot read or write replay files yet.
+Playback checks each checkpoint it reaches and reports the first mismatch. After moving the release in the replay above from tick 120 to tick 90:
+
+```text
+error: replay mover.replay: state diverged from the replay at checkpoint 120: one of ticks 60..=119 ran differently (checkpoint 60 matched). If the change is intended, record the replay again: --replay mover.replay --record PATH
+```
+
+The run still goes to the end and exits with status 1. Its report has `"checks":2,"diverged_at":120`. In tests, `session.replay()` captures a run and `replay.run::<Mover>()?` plays it back. A mismatch returns `SimError::Diverged`. Use `replay.without_checkpoints()` to play an edited input anyway. Playback gives bit-identical state on the same build and target ([example](crates/keel-core/tests/replay.rs)). Settings come from the replay, not the environment. Set `Config::content` to the revision of your game data. Keel refuses to play a replay recorded with another revision. Browsers cannot read or write replay files yet.
 
 <details>
 <summary><strong>Sprite batching example</strong></summary>
@@ -236,7 +268,7 @@ Start with the [roadmap](docs/roadmap.md) for priorities and the [contribution g
 
 | Crate | Where to work |
 | --- | --- |
-| [`keel-core`](crates/keel-core) | Simulation interface, headless sessions, input actions, replays, seeded RNG and fixed-step clock. No window, GPU, audio device or OS dependency. |
+| [`keel-core`](crates/keel-core) | Simulation interface, headless sessions, input actions, state fields and checkpoints, replays, seeded RNG and fixed-step clock. No window, GPU, audio device or OS dependency. |
 | [`keel-render`](crates/keel-render) | `wgpu` rendering, WGSL shaders, cameras, sprite batching and PNG readback. |
 | [`keel-app`](crates/keel-app) | `winit` window, browser canvas, game loop and run reports. |
 | [`keel-cli`](crates/keel-cli) | Web builds, local server and headless Chrome automation. |

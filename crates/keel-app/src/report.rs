@@ -1,6 +1,8 @@
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
+use keel_core::{Checkpoint, State, Value};
+
 /// Summary of a run, printed as one JSON line for agents and CI.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RunReport {
@@ -24,6 +26,14 @@ pub struct RunReport {
     /// Inputs applied that changed something (see
     /// `Session::inputs_applied`).
     pub inputs: u64,
+    /// The state hash after the last tick.
+    pub checkpoint: Option<Checkpoint>,
+    /// Checkpoints of the played replay that were reached and matched.
+    pub checks: u64,
+    /// The first replay checkpoint that did not match, if one did not.
+    pub diverged_at: Option<u64>,
+    /// The state fields selected with `--fields`, after the last tick.
+    pub state: Option<State>,
     /// The replay file played back, if any.
     pub replay: Option<PathBuf>,
     /// The replay file written at the end, if one was.
@@ -128,6 +138,14 @@ impl RunReport {
         self.frame_interval.write_json(&mut out);
         field(&mut out, "frame_cpu");
         self.frame_cpu.write_json(&mut out);
+        out.push(',');
+        write_checks(
+            &mut out,
+            self.checkpoint,
+            self.checks,
+            self.diverged_at,
+            self.state.as_ref(),
+        );
         for (name, path) in [
             ("replay", &self.replay),
             ("record", &self.record),
@@ -163,6 +181,14 @@ pub struct TickReport {
     pub sim_seconds: f64,
     /// Wall-clock time for setup and all ticks.
     pub elapsed_ms: f64,
+    /// The state hash after the last tick.
+    pub checkpoint: Option<Checkpoint>,
+    /// Checkpoints of the played replay that were reached and matched.
+    pub checks: u64,
+    /// The first replay checkpoint that did not match, if one did not.
+    pub diverged_at: Option<u64>,
+    /// The state fields selected with `--fields`, after the last tick.
+    pub state: Option<State>,
     /// The replay file played back, if any.
     pub replay: Option<PathBuf>,
     /// The replay file written at the end, if one was.
@@ -194,6 +220,14 @@ impl TickReport {
             "}},\"ticks\":{},\"inputs\":{},\"sim_seconds\":{:.3},\"elapsed_ms\":{:.3}",
             self.ticks, self.inputs, self.sim_seconds, self.elapsed_ms
         );
+        out.push(',');
+        write_checks(
+            &mut out,
+            self.checkpoint,
+            self.checks,
+            self.diverged_at,
+            self.state.as_ref(),
+        );
         for (name, value) in [
             ("replay", self.replay.as_ref().map(|p| p.to_string_lossy())),
             ("record", self.record.as_ref().map(|p| p.to_string_lossy())),
@@ -206,6 +240,67 @@ impl TickReport {
         out.push('}');
         out
     }
+}
+
+/// `"checkpoint":"HASH","checks":N,"diverged_at":TICK,"state":{...}`, with
+/// `null` for what is missing. State values keep their JSON type; floats
+/// that JSON cannot hold (NaN, infinities) become strings.
+fn write_checks(
+    out: &mut String,
+    checkpoint: Option<Checkpoint>,
+    checks: u64,
+    diverged_at: Option<u64>,
+    state: Option<&State>,
+) {
+    out.push_str("\"checkpoint\":");
+    match checkpoint {
+        Some(c) => {
+            let _ = write!(out, "\"{:016x}\"", c.hash);
+        }
+        None => out.push_str("null"),
+    }
+    let _ = write!(out, ",\"checks\":{checks},\"diverged_at\":");
+    match diverged_at {
+        Some(tick) => {
+            let _ = write!(out, "{tick}");
+        }
+        None => out.push_str("null"),
+    }
+    out.push_str(",\"state\":");
+    let Some(state) = state else {
+        out.push_str("null");
+        return;
+    };
+    out.push('{');
+    for (i, (name, value)) in state.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        write_str(out, name);
+        out.push(':');
+        let float = |out: &mut String, v: f64, text: String| {
+            if v.is_finite() {
+                out.push_str(&text);
+            } else {
+                write_str(out, &text);
+            }
+        };
+        match value {
+            Value::Bool(v) => {
+                let _ = write!(out, "{v}");
+            }
+            Value::Int(v) => {
+                let _ = write!(out, "{v}");
+            }
+            Value::UInt(v) => {
+                let _ = write!(out, "{v}");
+            }
+            Value::F32(v) => float(out, f64::from(*v), v.to_string()),
+            Value::F64(v) => float(out, *v, v.to_string()),
+            Value::Str(v) => write_str(out, v),
+        }
+    }
+    out.push('}');
 }
 
 /// Writes a JSON string literal, or `null`.
@@ -288,6 +383,13 @@ mod tests {
             elapsed_ms: 2.0,
             frame_interval: FrameStats::default(),
             frame_cpu: FrameStats::default(),
+            checkpoint: Some(Checkpoint {
+                tick: 3,
+                hash: 0xab,
+            }),
+            checks: 1,
+            diverged_at: None,
+            state: None,
             screenshot: None,
             error: Some("boom".into()),
         };
@@ -296,9 +398,44 @@ mod tests {
         assert!(json.contains(",\"frames\":3,"));
         assert!(json.contains(",\"ticks\":3,\"seed\":7,\"tick_hz\":60,\"inputs\":2,"));
         assert!(json.contains(
+            ",\"checkpoint\":\"00000000000000ab\",\"checks\":1,\"diverged_at\":null,\"state\":null,"
+        ));
+        assert!(json.contains(
             ",\"replay\":\"in.replay\",\"record\":null,\"screenshot\":null,\"error\":\"boom\"}"
         ));
         assert!(!json.contains('\n'));
+    }
+
+    #[test]
+    fn state_values_keep_their_json_type() {
+        struct S;
+        impl keel_core::Simulation for S {
+            fn new(_: &mut keel_core::Setup<'_>) -> Self {
+                S
+            }
+            fn step(&mut self, _: &mut keel_core::Tick<'_>) {}
+            fn inspect(&self, s: &mut keel_core::Inspector<'_>) {
+                s.field("alive", true);
+                s.field("hp", -3);
+                s.field("x", 1.5f32);
+                s.field("tiny", 0.1f32);
+                s.field("nan", f64::NAN);
+                s.field("name", "a\"b");
+            }
+        }
+        let mut out = String::new();
+        let state = State::of(&S);
+        write_checks(
+            &mut out,
+            Some(Checkpoint { tick: 0, hash: 1 }),
+            0,
+            None,
+            Some(&state),
+        );
+        assert_eq!(
+            out,
+            r#""checkpoint":"0000000000000001","checks":0,"diverged_at":null,"state":{"alive":true,"hp":-3,"x":1.5,"tiny":0.1,"nan":"NaN","name":"a\"b"}"#
+        );
     }
 
     #[test]
@@ -312,13 +449,17 @@ mod tests {
             inputs: 4,
             sim_seconds: 10.0,
             elapsed_ms: 1.5,
+            checkpoint: None,
+            checks: 0,
+            diverged_at: Some(60),
+            state: None,
             replay: None,
             record: Some("out/run.replay".into()),
             error: None,
         };
         assert_eq!(
             report.to_json(),
-            r#"{"seed":42,"tick_hz":60,"content":"rev-1","settings":{"A":"1","B":"x\"y"},"ticks":600,"inputs":4,"sim_seconds":10.000,"elapsed_ms":1.500,"replay":null,"record":"out/run.replay","error":null}"#
+            r#"{"seed":42,"tick_hz":60,"content":"rev-1","settings":{"A":"1","B":"x\"y"},"ticks":600,"inputs":4,"sim_seconds":10.000,"elapsed_ms":1.500,"checkpoint":null,"checks":0,"diverged_at":60,"state":null,"replay":null,"record":"out/run.replay","error":null}"#
         );
     }
 }

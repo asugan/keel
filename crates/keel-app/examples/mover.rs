@@ -3,7 +3,7 @@
 //!
 //! ```sh
 //! cargo run -p keel-app --example mover
-//! cargo run -p keel-app --example mover -- --ticks 600 --seed 7
+//! cargo run -p keel-app --example mover -- --ticks 600 --seed 7 --fields box
 //! cargo run -p keel-app --example mover -- --screenshot target/keel/mover.png
 //! # Play, then replay what you did headless or in a window:
 //! cargo run -p keel-app --example mover -- --record target/keel/mover.replay
@@ -16,8 +16,8 @@
 //! tick, so different seeds give different runs and equal seeds equal ones.
 
 use keel_app::{
-    Camera2d, Color, Config, Context, Frame, Game, KeyCode, Setup, Simulation, SpriteBatch, Tick,
-    wgpu,
+    Camera2d, Color, Config, Context, Frame, Game, Inspector, KeyCode, Setup, Simulation,
+    SpriteBatch, Tick, wgpu,
 };
 
 const WORLD: [f32; 2] = [320.0, 180.0];
@@ -59,6 +59,15 @@ impl Simulation for Mover {
             let p = self.position[axis] + (dir[axis] * self.speed + drift) * dt;
             self.position[axis] = p.clamp(half, WORLD[axis] - half);
         }
+    }
+
+    /// `previous` only smooths drawing, so it is left out.
+    fn inspect(&self, s: &mut Inspector<'_>) {
+        s.group("box", |s| {
+            s.field("x", self.position[0]);
+            s.field("y", self.position[1]);
+        });
+        s.field("speed", self.speed);
     }
 }
 

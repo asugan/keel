@@ -6,7 +6,7 @@
 //! cargo run -p keel-cli -- web run --example triangle --screenshot target/keel/web.png
 //! ```
 
-use keel_app::{Color, Config, Context, Frame, Game, Setup, Simulation, Tick, wgpu};
+use keel_app::{Color, Config, Context, Frame, Game, Inspector, Setup, Simulation, Tick, wgpu};
 use keel_render::debug::TrianglePipeline;
 
 /// Seconds of simulated time, advanced only by fixed steps.
@@ -21,6 +21,10 @@ impl Simulation for Clock {
 
     fn step(&mut self, tick: &mut Tick<'_>) {
         self.time += tick.dt;
+    }
+
+    fn inspect(&self, s: &mut Inspector<'_>) {
+        s.field("time", self.time);
     }
 }
 

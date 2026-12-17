@@ -1,5 +1,5 @@
-//! Recorded runs: the config, the length and every input by tick, as plain
-//! text that agents can read, diff and write by hand.
+//! Recorded runs: the config, the length, every input by tick and state
+//! checkpoints, as plain text that agents can read, diff and write by hand.
 //!
 //! ```text
 //! keel-replay 1
@@ -7,25 +7,31 @@
 //! tick_hz 60
 //! content levels-3
 //! setting KEEL_SPEED 120
-//! ticks 600
+//! ticks 120
 //! # tick, then +action (press) or -action (release), applied in order
+//! check 0 3f1c9a0d52e8b714
 //! 0 +right
+//! check 60 a07b55e1c2d94f38
 //! 60 -right +jump
 //! 61 -jump
+//! check 120 0c4de9f6173ab250
 //! ```
 //!
 //! The first line names the format version. Header lines (`seed`,
 //! `tick_hz` and `ticks` required; `content` and any number of `setting`
-//! lines optional) come before the input lines. Input lines are in tick
-//! order and only name ticks before `ticks`. Blank lines and lines starting
-//! with `#` are ignored. `content` and setting values run verbatim to the end
-//! of the line, with `\\`, `\n` and `\r` escaped.
+//! lines optional) come before the rest. Input lines are in tick order and
+//! only name ticks before `ticks`. `check TICK HASH` lines are optional
+//! [`Checkpoint`]s: the state hash after `TICK` ticks (before that tick's
+//! input), in tick order, at most `ticks`. Playback reports the first one it
+//! does not reproduce. Blank lines and lines starting with `#` are ignored.
+//! `content` and setting values run verbatim to the end of the line, with
+//! `\\`, `\n` and `\r` escaped.
 
 use std::collections::BTreeMap;
 use std::fmt;
 use std::str::FromStr;
 
-use crate::{Edge, Session, SimConfig, SimError, Simulation};
+use crate::{Checkpoint, Edge, Session, SimConfig, SimError, Simulation};
 
 /// The format version this build writes and reads.
 const VERSION: &str = "1";
@@ -40,7 +46,8 @@ pub struct RecordedInput {
 }
 
 /// A run that can be reproduced: its [`SimConfig`] (seed, tick rate,
-/// settings, content revision), how many ticks it ran and its input.
+/// settings, content revision), how many ticks it ran, its input and the
+/// checkpoints playback must match.
 ///
 /// Record one with [`Session::replay`], play it back with [`Replay::run`]
 /// or [`Session::from_replay`]. Its text form is [`fmt::Display`] and
@@ -76,15 +83,18 @@ pub struct Replay {
     pub ticks: u64,
     /// In the order applied: by tick, then as recorded within a tick.
     pub inputs: Vec<RecordedInput>,
+    /// State hashes to reproduce, by tick, at most one per tick.
+    pub checkpoints: Vec<Checkpoint>,
 }
 
 impl Replay {
-    /// A replay of `ticks` ticks with no input yet.
+    /// A replay of `ticks` ticks with no input or checkpoints yet.
     pub fn new(config: SimConfig, ticks: u64) -> Self {
         Self {
             config,
             ticks,
             inputs: Vec::new(),
+            checkpoints: Vec::new(),
         }
     }
 
@@ -109,10 +119,23 @@ impl Replay {
 
     /// Plays the replay back to its end and returns the session, to inspect
     /// the state or keep running.
+    ///
+    /// Fails with [`SimError::Diverged`] if a checkpoint does not match; to
+    /// look at the state anyway, step a [`Session::from_replay`] yourself.
     pub fn run<S: Simulation>(&self) -> Result<Session<S>, SimError> {
         let mut session = Session::from_replay(self)?;
         session.run_until(self.ticks);
-        Ok(session)
+        match session.divergence() {
+            Some(divergence) => Err(SimError::Diverged(divergence.clone())),
+            None => Ok(session),
+        }
+    }
+
+    /// The replay without checkpoints, e.g. to play an edited input back
+    /// without failing on the state it changes.
+    pub fn without_checkpoints(mut self) -> Self {
+        self.checkpoints.clear();
+        self
     }
 
     /// Fails unless the replay was recorded with content revision `current`
@@ -143,23 +166,27 @@ impl fmt::Display for Replay {
             writeln!(f, "setting {name} {}", escape(value))?;
         }
         writeln!(f, "ticks {}", self.ticks)?;
-        let mut open = None;
-        for input in &self.inputs {
-            if open != Some(input.tick) {
-                if open.is_some() {
-                    writeln!(f)?;
-                }
-                write!(f, "{}", input.tick)?;
-                open = Some(input.tick);
+        // Each checkpoint goes before the input of its tick, which it
+        // precedes.
+        let mut checkpoints = self.checkpoints.iter().peekable();
+        let mut inputs = self.inputs.iter().peekable();
+        while let Some(&first) = inputs.peek() {
+            let tick = first.tick;
+            while let Some(c) = checkpoints.next_if(|c| c.tick <= tick) {
+                writeln!(f, "check {c}")?;
             }
-            let sign = match input.edge {
-                Edge::Press => '+',
-                Edge::Release => '-',
-            };
-            write!(f, " {sign}{}", input.action)?;
-        }
-        if open.is_some() {
+            write!(f, "{tick}")?;
+            while let Some(input) = inputs.next_if(|i| i.tick == tick) {
+                let sign = match input.edge {
+                    Edge::Press => '+',
+                    Edge::Release => '-',
+                };
+                write!(f, " {sign}{}", input.action)?;
+            }
             writeln!(f)?;
+        }
+        for c in checkpoints {
+            writeln!(f, "check {c}")?;
         }
         Ok(())
     }
@@ -181,8 +208,11 @@ struct Parser {
     content: Option<String>,
     settings: BTreeMap<String, String>,
     inputs: Vec<RecordedInput>,
-    /// Tick of the last input line; set once the inputs have started.
+    checkpoints: Vec<Checkpoint>,
+    /// Tick of the last input line.
     last_tick: Option<u64>,
+    /// Set at the first input or check line: no more headers after it.
+    body: bool,
 }
 
 impl Parser {
@@ -216,6 +246,8 @@ impl Parser {
             }
             if line.starts_with(|c: char| c.is_ascii_digit()) {
                 self.input_line(line).map_err(&fail)?;
+            } else if line.split_whitespace().next() == Some("check") {
+                self.check_line(line).map_err(&fail)?;
             } else {
                 self.header_line(line).map_err(fail)?;
             }
@@ -242,6 +274,7 @@ impl Parser {
             config,
             ticks,
             inputs: self.inputs,
+            checkpoints: self.checkpoints,
         })
     }
 
@@ -266,7 +299,7 @@ impl Parser {
     }
 
     fn header_line(&mut self, line: &str) -> Result<(), String> {
-        if self.last_tick.is_some() {
+        if self.body {
             return Err(format!(
                 "header line {line:?} after the inputs; headers go first"
             ));
@@ -313,16 +346,48 @@ impl Parser {
             other => {
                 return Err(format!(
                     "unknown line {other:?} (expected seed, tick_hz, ticks, content, \
-                     setting or an input line such as \"60 +jump -left\")"
+                     setting, check or an input line such as \"60 +jump -left\")"
                 ));
             }
         }
         Ok(())
     }
 
-    fn input_line(&mut self, line: &str) -> Result<(), String> {
-        if self.last_tick.is_none() {
+    fn check_line(&mut self, line: &str) -> Result<(), String> {
+        if !self.body {
             self.required()?;
+            self.body = true;
+        }
+        let ticks = self.ticks.unwrap_or_default();
+        let mut parts = line.split_whitespace().skip(1);
+        let (Some(tick), Some(hash), None) = (parts.next(), parts.next(), parts.next()) else {
+            return Err("expected \"check TICK HASH\" (HASH in 16 hex digits)".into());
+        };
+        let tick: u64 = number(tick, "check tick")?;
+        let hash = (hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
+            .then(|| u64::from_str_radix(hash, 16).ok())
+            .flatten()
+            .ok_or_else(|| {
+                format!("check {tick}: expected a hash of 16 hex digits, got {hash:?}")
+            })?;
+        if let Some(last) = self.checkpoints.last().filter(|c| c.tick >= tick) {
+            return Err(format!(
+                "check {tick} comes after check {}; checks must be in tick order, \
+                 one per tick",
+                last.tick
+            ));
+        }
+        if tick > ticks {
+            return Err(SimError::CheckpointAfterEnd { tick, ticks }.to_string());
+        }
+        self.checkpoints.push(Checkpoint { tick, hash });
+        Ok(())
+    }
+
+    fn input_line(&mut self, line: &str) -> Result<(), String> {
+        if !self.body {
+            self.required()?;
+            self.body = true;
         }
         let ticks = self.ticks.unwrap_or_default();
         let mut parts = line.split_whitespace();
@@ -437,6 +502,36 @@ mod tests {
     }
 
     #[test]
+    fn checkpoints_go_before_the_input_of_their_tick() {
+        let mut replay = Replay::new(SimConfig::new(1), 120)
+            .press(0, "right")
+            .release(60, "right")
+            .press(90, "jump");
+        replay.checkpoints = [0, 60, 120]
+            .map(|tick| Checkpoint {
+                tick,
+                hash: tick * 0x0101,
+            })
+            .to_vec();
+        let text = replay.to_string();
+        assert_eq!(
+            text,
+            "keel-replay 1\nseed 1\ntick_hz 60\nticks 120\n\
+             check 0 0000000000000000\n0 +right\n\
+             check 60 0000000000003c3c\n60 -right\n90 +jump\n\
+             check 120 0000000000007878\n"
+        );
+        assert_eq!(text.parse::<Replay>().unwrap(), replay);
+        // Hex digits in either case; checks may come right after the headers.
+        let upper: Replay =
+            "keel-replay 1\nseed 1\ntick_hz 60\nticks 1\ncheck 1 00000000DEADBEEF\n"
+                .parse()
+                .unwrap();
+        assert_eq!(upper.checkpoints[0].hash, 0xdead_beef);
+        assert!(replay.without_checkpoints().checkpoints.is_empty());
+    }
+
+    #[test]
     fn a_replay_without_input_or_content_is_four_lines() {
         let replay = Replay::new(SimConfig::new(0), 5);
         assert_eq!(
@@ -527,6 +622,31 @@ mod tests {
         assert_eq!(
             bad(&format!("{head}setting A 1\nsetting A 2\n")),
             "line 6: setting A is set twice"
+        );
+        assert_eq!(
+            bad(&format!("{head}check 5\n")),
+            "line 5: expected \"check TICK HASH\" (HASH in 16 hex digits)"
+        );
+        assert_eq!(
+            bad(&format!("{head}check 5 abc\n")),
+            "line 5: check 5: expected a hash of 16 hex digits, got \"abc\""
+        );
+        assert_eq!(
+            bad(&format!("{head}check 11 0000000000000000\n")),
+            "line 5: checkpoint at tick 11 is never reached: the replay ends after 10 ticks"
+        );
+        let zero = "0000000000000000";
+        assert_eq!(
+            bad(&format!("{head}check 5 {zero}\ncheck 5 {zero}\n")),
+            "line 6: check 5 comes after check 5; checks must be in tick order, one per tick"
+        );
+        assert_eq!(
+            bad(&format!("{head}check 0 {zero}\nseed 2\n")),
+            "line 6: header line \"seed 2\" after the inputs; headers go first"
+        );
+        assert_eq!(
+            bad(&format!("keel-replay 1\nseed 1\ncheck 0 {zero}\n")),
+            "line 3: missing \"tick_hz N\", \"ticks N\" (header lines go before the inputs)"
         );
     }
 

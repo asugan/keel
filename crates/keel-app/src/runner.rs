@@ -76,6 +76,7 @@ pub fn run<G: Game>(config: Config) -> Result<RunReport, AppError> {
             .error
             .get_or_insert(format!("event loop failed: {err}"));
     }
+    runner.finish();
     if let Some(path) = runner.config.record.clone() {
         match crate::headless::save_replay(&runner.session, &path) {
             Ok(()) => runner.recorded = Some(path),
@@ -134,6 +135,8 @@ struct Runner<G: Game> {
     replaying: bool,
     /// Where the run was saved as a replay, once it has been.
     recorded: Option<std::path::PathBuf>,
+    /// The fields selected with `--fields`, once the run has ended.
+    end_state: Option<keel_core::State>,
     bindings: Vec<(KeyCode, Action)>,
     /// Bound keys currently down, so releasing one of two keys bound to the
     /// same action keeps the action held.
@@ -186,6 +189,7 @@ impl<G: Game> Runner<G> {
             session,
             replaying: replay_ticks.is_some(),
             recorded: None,
+            end_state: None,
             bindings,
             keys_down: Vec::new(),
             window: None,
@@ -487,6 +491,16 @@ impl<G: Game> Runner<G> {
         Ok(())
     }
 
+    /// Checks the replay's checkpoints and selects the reported fields once
+    /// the run has ended.
+    fn finish(&mut self) {
+        let (state, error) = crate::headless::finish(&self.session, &self.config);
+        self.end_state = state;
+        if let Some(err) = error {
+            self.error.get_or_insert(err);
+        }
+    }
+
     fn report(&self) -> Option<RunReport> {
         let state = self.state.as_ref()?;
         let window = self.window.as_ref()?;
@@ -514,6 +528,10 @@ impl<G: Game> Runner<G> {
             elapsed_ms: self.started.elapsed().as_secs_f64() * 1000.0,
             frame_interval: FrameStats::from_samples(&state.intervals_ms),
             frame_cpu: FrameStats::from_samples(&state.cpu_ms),
+            checkpoint: Some(self.session.checkpoint()),
+            checks: self.session.checkpoints_matched(),
+            diverged_at: self.session.divergence().map(|d| d.tick),
+            state: self.end_state.clone(),
             screenshot: state.screenshot.clone(),
             error: self.error.clone(),
         })
@@ -617,6 +635,7 @@ impl<G: Game> ApplicationHandler for Runner<G> {
 
     #[cfg(target_arch = "wasm32")]
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        self.finish();
         if self.config.json || self.error.is_some() {
             crate::web::report(&self.report_json(), self.png.as_deref());
         }

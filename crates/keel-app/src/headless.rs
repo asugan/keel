@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use keel_core::{Replay, Session, SimConfig, Simulation};
+use keel_core::{Replay, Session, SimConfig, Simulation, State};
 use web_time::Instant;
 
 use crate::{Config, TickReport};
@@ -61,6 +61,37 @@ pub(crate) fn save_replay<S: Simulation>(session: &Session<S>, path: &Path) -> R
     write().map_err(|err| format!("could not write replay {}: {err}", path.display()))
 }
 
+/// The end of a run: the selected state fields (`config.fields`) and why
+/// the run failed, if a replay checkpoint did not match or a field pattern
+/// matches nothing.
+pub(crate) fn finish<S: Simulation>(
+    session: &Session<S>,
+    config: &Config,
+) -> (Option<State>, Option<String>) {
+    let mut error = session.divergence().map(|divergence| {
+        let path = config
+            .replay
+            .as_ref()
+            .map_or_else(|| "the replay".into(), |p| p.display().to_string());
+        format!(
+            "replay {path}: {divergence}. If the change is intended, record the replay \
+             again: --replay {path} --record PATH"
+        )
+    });
+    let state = if config.fields.is_empty() {
+        None
+    } else {
+        match session.fields(&config.fields) {
+            Ok(state) => Some(state),
+            Err(err) => {
+                error.get_or_insert(format!("--fields: {err}"));
+                None
+            }
+        }
+    };
+    (state, error)
+}
+
 /// Runs `S` as fast as possible, with no window or GPU, and reports: exactly
 /// `config.ticks` ticks without input, or a replay file played back
 /// (`config.replay`, for its length unless `config.ticks` is set). With
@@ -82,6 +113,10 @@ pub fn run_ticks<S: Simulation>(config: &Config) -> TickReport {
         inputs: 0,
         sim_seconds: 0.0,
         elapsed_ms: 0.0,
+        checkpoint: None,
+        checks: 0,
+        diverged_at: None,
+        state: None,
         replay: config.replay.clone(),
         record: None,
         error: None,
@@ -101,6 +136,14 @@ pub fn run_ticks<S: Simulation>(config: &Config) -> TickReport {
                     break;
                 }
             }
+            let (state, error) = finish(&session, config);
+            if let Some(err) = error {
+                report.error.get_or_insert(err);
+            }
+            report.state = state;
+            report.checkpoint = Some(session.checkpoint());
+            report.checks = session.checkpoints_matched();
+            report.diverged_at = session.divergence().map(|d| d.tick);
             if let Some(path) = &config.record {
                 match save_replay(&session, path) {
                     Ok(()) => report.record = Some(path.clone()),

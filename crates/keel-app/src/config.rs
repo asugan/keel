@@ -25,6 +25,9 @@ pub struct Config {
     pub replay: Option<PathBuf>,
     /// Write the run as a replay file when it ends. Native only.
     pub record: Option<PathBuf>,
+    /// State fields to put in the report, by name or group (`*` for all;
+    /// see [`keel_core::State::select`]). Empty for none.
+    pub fields: Vec<String>,
     /// Revision of the game content the simulation is built from (see
     /// [`keel_core::SimConfig::with_content`]), set by the game, e.g. from a
     /// build script. Recorded in replays; a replay made with another
@@ -58,6 +61,7 @@ impl Config {
             ticks: None,
             replay: None,
             record: None,
+            fields: Vec::new(),
             content: None,
             frames: None,
             screenshot: None,
@@ -75,6 +79,8 @@ Options:
   --replay PATH      play a replay file back headless (add --frames N or
                      --screenshot to watch it in a window, --ticks N to
                      stop early or run on past its end)
+  --fields LIST      report these state fields at the end, comma-separated
+                     names or groups (e.g. player,score; * for all)
   --frames N         exit after N presented frames
   --screenshot PATH  save the last frame as PNG (implies --frames 60)
   --size WxH         window size in logical pixels (default 960x540)
@@ -143,6 +149,17 @@ keel_app::setting).";
                     seed_given = true;
                 }
                 "--record" => self.record = Some(value("--record")?.into()),
+                "--fields" => {
+                    self.fields = value("--fields")?
+                        .split(',')
+                        .map(str::trim)
+                        .filter(|f| !f.is_empty())
+                        .map(String::from)
+                        .collect();
+                    if self.fields.is_empty() {
+                        return Err("--fields needs at least one field name".into());
+                    }
+                }
                 "--replay" => self.replay = Some(value("--replay")?.into()),
                 "--screenshot" => self.screenshot = Some(value("--screenshot")?.into()),
                 "--size" => {
@@ -333,6 +350,20 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!((c.ticks, c.seed), (Some(9), 3));
+    }
+
+    #[test]
+    fn parses_fields() {
+        let c = parse_args(&["--ticks", "5", "--fields", "player, score,"])
+            .unwrap()
+            .unwrap();
+        assert_eq!(c.fields, ["player", "score"]);
+        assert!(parse_args(&["--fields", ","]).is_err());
+        let c = Config::new("t")
+            .parse_query("ticks=1&fields=a%2Cb")
+            .unwrap()
+            .unwrap();
+        assert_eq!(c.fields, ["a", "b"]);
     }
 
     #[test]

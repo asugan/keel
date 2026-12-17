@@ -46,6 +46,7 @@ keel web run      Build, open in headless Chrome, print the game's report
   --size WxH            canvas size in CSS pixels (default 960x540)
   --backend NAME        webgpu or webgl2 (default: WebGPU, WebGL2 fallback)
   --setting KEY=VALUE   game setting, e.g. KEEL_SPRITES=100000 (repeatable)
+  --fields LIST         report these state fields at the end (e.g. box,speed)
   --headful             show the browser window
   --timeout SECS        give up after this long (default 60)
 

@@ -1,7 +1,10 @@
-//! Recording runs and playing them back: same state, same generator, and
-//! a changed input that shows up at the expected tick.
+//! Recording runs and playing them back: same state, same generator, same
+//! checkpoints, and a changed input that shows up at the expected tick.
 
-use keel_core::{Edge, Replay, Session, Setup, SimConfig, SimError, Simulation, Tick};
+use keel_core::{
+    Checkpoint, Divergence, Edge, Inspector, Replay, Session, Setup, SimConfig, SimError,
+    Simulation, Tick, Value,
+};
 
 /// A walker on a line that can jump, with a seeded wind gust each tick.
 #[derive(Debug, Clone, PartialEq)]
@@ -47,6 +50,26 @@ impl Simulation for Walker {
             self.vy = 0.0;
         }
     }
+
+    fn inspect(&self, s: &mut Inspector<'_>) {
+        s.field("x", self.x);
+        s.field("y", self.y);
+        s.field("vy", self.vy);
+        s.field("speed", self.speed);
+        s.field("wind", self.wind);
+        s.list("jump", &self.jumped_on, |s, &tick| s.field("tick", tick));
+    }
+}
+
+/// `check TICK HASH` lines with the hash left out.
+fn without_hashes(text: &str) -> String {
+    text.lines()
+        .map(|line| match line.strip_prefix("check ") {
+            Some(rest) => format!("check {}", rest.split(' ').next().unwrap()),
+            None => line.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// A run driven the way a window drives it: scheduled input, live presses
@@ -73,9 +96,9 @@ fn played() -> Session<Walker> {
 fn records_only_inputs_that_changed_something() {
     let s = played();
     assert_eq!(
-        s.replay().to_string(),
+        without_hashes(&s.replay().to_string()),
         "keel-replay 1\nseed 42\ntick_hz 60\ncontent rev-1\nsetting SPEED 150\nticks 120\n\
-         10 +right\n30 +jump -jump\n70 +left\n90 -left -right\n"
+         check 0\n10 +right\n30 +jump -jump\ncheck 60\n70 +left\n90 -left -right\ncheck 120"
     );
     assert_eq!(s.inputs_applied(), 6);
 }
@@ -112,7 +135,18 @@ fn changing_one_input_changes_the_run_at_that_tick() {
     let text = replay
         .to_string()
         .replace("30 +jump -jump", "45 +jump -jump");
-    let changed = text.parse::<Replay>().unwrap().run::<Walker>().unwrap();
+    let edited: Replay = text.parse().unwrap();
+    // The recorded checkpoints catch it: tick 0 still matches, tick 60 not.
+    let SimError::Diverged(divergence) = edited.run::<Walker>().unwrap_err() else {
+        panic!("expected a divergence");
+    };
+    assert_eq!((divergence.tick, divergence.last_match), (60, Some(0)));
+    assert_eq!(
+        SimError::Diverged(divergence).to_string(),
+        "state diverged from the replay at checkpoint 60: one of ticks 0..=59 ran \
+         differently (checkpoint 0 matched)"
+    );
+    let changed = edited.without_checkpoints().run::<Walker>().unwrap();
     assert_eq!(changed.sim().jumped_on, [45]);
 
     // Identical before tick 30, where the original jumps.
@@ -121,9 +155,138 @@ fn changing_one_input_changes_the_run_at_that_tick() {
     let first_difference = (0..replay.ticks).find(|_| {
         a.step();
         b.step();
-        a.sim() != b.sim()
+        a.checkpoint() != b.checkpoint()
     });
     assert_eq!(first_difference, Some(30));
+    // After tick 30 has run, the jump shows in the fields.
+    let changes = a.state().diff(&b.state());
+    let names: Vec<_> = changes.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["y", "vy", "jump.0.tick", "jump.len"]);
+    assert_eq!(changes[2].to_string(), "jump.0.tick: 30 -> (none)");
+    assert_eq!(changes[3].to_string(), "jump.len: 1 -> 0");
+}
+
+#[test]
+fn the_same_run_twice_has_the_same_checkpoints() {
+    let replay = played().replay();
+    let a = replay.run::<Walker>().unwrap();
+    let b = replay.run::<Walker>().unwrap();
+    assert_eq!(a.checkpoints(), b.checkpoints());
+    assert_eq!(a.checkpoints_matched(), 3);
+    let ticks: Vec<_> = a.checkpoints().iter().map(|c| c.tick).collect();
+    assert_eq!(ticks, [0, 60, 120]);
+    assert_eq!(a.checkpoints(), replay.checkpoints);
+    assert_eq!(a.checkpoint(), *replay.checkpoints.last().unwrap());
+}
+
+#[test]
+fn checkpoints_cover_fields_generator_and_held_actions() {
+    let fresh = || Session::<Walker>::new(SimConfig::new(1)).unwrap();
+    let base = fresh().checkpoint();
+    assert_eq!(fresh().checkpoint(), base, "same setup, same hash");
+
+    let mut field = fresh();
+    field.sim_mut().speed += 1.0;
+    assert_ne!(field.checkpoint(), base);
+
+    // A field left out of inspect does not count.
+    let mut seed = Session::<Walker>::new(SimConfig::new(2)).unwrap();
+    assert_ne!(seed.checkpoint(), base, "different wind and generator");
+    seed.sim_mut().wind = fresh().sim().wind;
+    assert_ne!(seed.checkpoint(), base, "generator state differs");
+
+    // Holding left and right cancels out: same fields, different input.
+    let mut both = fresh();
+    both.press("left").unwrap();
+    both.press("right").unwrap();
+    both.step();
+    let mut none = fresh();
+    none.step();
+    assert_eq!(both.state(), none.state());
+    assert_ne!(both.checkpoint(), none.checkpoint(), "held actions differ");
+
+    // Input scheduled for later is not state yet.
+    let before = none.checkpoint();
+    none.schedule(5, "jump", Edge::Press).unwrap();
+    assert_eq!(none.checkpoint(), before);
+}
+
+#[test]
+fn the_state_reads_by_name() {
+    let s = played();
+    let state = s.state();
+    assert_eq!(state.get("speed"), Some(&Value::F32(150.0)));
+    assert_eq!(state.get("jump.len"), Some(&Value::UInt(1)));
+    assert_eq!(state.get("jump.0.tick").and_then(Value::as_f64), Some(30.0));
+    assert_eq!(
+        state.select(&["speed", "jump"]).unwrap().to_string(),
+        "speed=150\njump.0.tick=30\njump.len=1\n"
+    );
+    assert_eq!(state.select(&["*"]).unwrap(), state);
+    assert_eq!(
+        state.select(&["hp"]).unwrap_err().to_string(),
+        "unknown state field \"hp\" (fields: x, y, vy, speed, wind, jump.*)"
+    );
+}
+
+#[test]
+fn checkpoint_interval_can_change() {
+    let mut s = Session::<Walker>::new(SimConfig::new(0).with_tick_hz(30)).unwrap();
+    s.run(65);
+    let ticks = |s: &Session<Walker>| s.checkpoints().iter().map(|c| c.tick).collect::<Vec<_>>();
+    assert_eq!(ticks(&s), [0, 30, 60]);
+    s.set_checkpoint_every(10);
+    s.run(15);
+    assert_eq!(ticks(&s), [0, 30, 60, 70, 80]);
+    s.set_checkpoint_every(0);
+    s.run(30);
+    assert_eq!(ticks(&s), [0, 30, 60, 70, 80]);
+    let replay = s.replay();
+    let last = replay.checkpoints.last().unwrap();
+    assert_eq!(*last, s.checkpoint());
+    assert_eq!(last.tick, 110);
+}
+
+#[test]
+fn a_changed_setting_diverges_before_the_first_tick() {
+    let replay = played().replay();
+    let text = replay.to_string().replace("SPEED 150", "SPEED 151");
+    let err = text.parse::<Replay>().unwrap().run::<Walker>().unwrap_err();
+    let SimError::Diverged(Divergence {
+        tick: 0,
+        last_match: None,
+        ..
+    }) = err
+    else {
+        panic!("{err}");
+    };
+    assert!(
+        err.to_string()
+            .starts_with("state differs from the replay before the first tick")
+    );
+    assert!(
+        err.to_string()
+            .ends_with("setup, settings or the simulation code changed")
+    );
+
+    // Playback keeps going after a divergence and reports only the first.
+    let mut s = Session::<Walker>::from_replay(&text.parse().unwrap()).unwrap();
+    s.run_until(replay.ticks);
+    assert_eq!(s.divergence().map(|d| d.tick), Some(0));
+    assert_eq!((s.tick(), s.checkpoints_matched()), (120, 0));
+}
+
+#[test]
+fn checkpoints_must_be_reachable() {
+    let mut replay = Replay::new(SimConfig::new(0), 10);
+    replay.checkpoints.push(Checkpoint { tick: 11, hash: 0 });
+    assert_eq!(
+        Session::<Walker>::from_replay(&replay).unwrap_err(),
+        SimError::CheckpointAfterEnd {
+            tick: 11,
+            ticks: 10
+        }
+    );
 }
 
 #[test]

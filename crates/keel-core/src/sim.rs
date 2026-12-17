@@ -6,6 +6,7 @@ use std::str::FromStr;
 use crate::error::name_list;
 use crate::input::{Action, ActionRef, Actions, Edge, Input, InputState};
 use crate::replay::{RecordedInput, Replay};
+use crate::state::{Checkpoint, Divergence, Inspector, State, StateHasher};
 use crate::{Rng, SimError};
 
 /// Everything besides input that decides how a simulation runs. Recording
@@ -147,6 +148,17 @@ pub trait Simulation: Sized + 'static {
 
     /// Advances one fixed step.
     fn step(&mut self, tick: &mut Tick<'_>);
+
+    /// Registers the state, field by field, in the same order every time
+    /// (no `HashMap` iteration): everything later ticks depend on, not
+    /// what is only kept for drawing. Tests and tools read it as a
+    /// [`State`]; [`Checkpoint`]s hash it. See [`crate::state`].
+    ///
+    /// The default registers nothing, so checkpoints then only cover the
+    /// tick, the generator and the held actions.
+    fn inspect(&self, state: &mut Inspector<'_>) {
+        let _ = state;
+    }
 }
 
 /// No state: for games that only draw.
@@ -160,6 +172,11 @@ impl Simulation for () {
 /// Input is scheduled for a tick and applied at its start, in the order it
 /// was scheduled. [`Session::press`] and [`Session::release`] target the next
 /// tick to run, which is how live input enters too.
+///
+/// The session takes a [`Checkpoint`] at tick 0 and then once per simulated
+/// second (see [`Session::set_checkpoint_every`]); they go into
+/// [`Session::replay`]. A session made with [`Session::from_replay`] checks
+/// the replay's checkpoints as it reaches them (see [`Session::divergence`]).
 ///
 /// ```
 /// use keel_core::{Session, SimConfig, Simulation, Setup, Tick};
@@ -191,6 +208,16 @@ pub struct Session<S> {
     scheduled: BTreeMap<u64, Vec<(Action, Edge)>>,
     /// Every edge that changed the input, in the order applied.
     recorded: Vec<(u64, Action, Edge)>,
+    /// Take a checkpoint when the tick is a multiple of this; 0 for never.
+    checkpoint_every: u64,
+    /// Checkpoints taken so far, by tick.
+    checkpoints: Vec<Checkpoint>,
+    /// Checkpoint hashes to reproduce, by tick (from a replay).
+    expected: BTreeMap<u64, u64>,
+    /// Expected checkpoints that matched, and the last of them.
+    matched: u64,
+    last_match: Option<u64>,
+    divergence: Option<Divergence>,
 }
 
 impl<S: Simulation> Session<S> {
@@ -221,7 +248,8 @@ impl<S: Simulation> Session<S> {
         if let Some(err) = setup.errors.into_iter().next() {
             return Err(err);
         }
-        Ok(Self {
+        let checkpoint_every = u64::from(config.tick_hz);
+        let mut session = Self {
             config,
             actions,
             sim,
@@ -230,18 +258,42 @@ impl<S: Simulation> Session<S> {
             input: InputState::default(),
             scheduled: BTreeMap::new(),
             recorded: Vec::new(),
-        })
+            checkpoint_every,
+            checkpoints: Vec::new(),
+            expected: BTreeMap::new(),
+            matched: 0,
+            last_match: None,
+            divergence: None,
+        };
+        session.at_tick_boundary();
+        Ok(session)
     }
 
     /// A session that will play `replay` back: its config, with every
     /// recorded input scheduled. Run it to `replay.ticks` (or use
     /// [`Replay::run`]) to reproduce the recorded run.
     ///
-    /// Fails like [`Session::new`], on an action `S` does not declare, or on
-    /// an input at or after `replay.ticks`. Does not check the content
-    /// revision; see [`Replay::check_content`].
+    /// The replay's checkpoints are checked as the session reaches them;
+    /// the first that does not match is kept as [`Session::divergence`].
+    ///
+    /// Fails like [`Session::new`], on an action `S` does not declare, on
+    /// an input at or after `replay.ticks` or on a checkpoint after it.
+    /// Does not check the content revision; see [`Replay::check_content`].
     pub fn from_replay(replay: &Replay) -> Result<Self, SimError> {
         let mut session = Self::new(replay.config.clone())?;
+        for checkpoint in &replay.checkpoints {
+            if checkpoint.tick > replay.ticks {
+                return Err(SimError::CheckpointAfterEnd {
+                    tick: checkpoint.tick,
+                    ticks: replay.ticks,
+                });
+            }
+            session.expected.insert(checkpoint.tick, checkpoint.hash);
+        }
+        if let Some(&recorded) = session.expected.get(&0) {
+            let actual = session.checkpoint().hash;
+            session.verify(0, recorded, actual);
+        }
         for input in &replay.inputs {
             if input.tick >= replay.ticks {
                 return Err(SimError::InputAfterEnd {
@@ -254,14 +306,20 @@ impl<S: Simulation> Session<S> {
         Ok(session)
     }
 
-    /// The run so far as a [`Replay`]: config, ticks run and every input
-    /// that changed something (a press of a held action, such as key repeat,
-    /// is left out). Input scheduled for later ticks is not included, and
-    /// neither are changes made through [`Session::sim_mut`].
+    /// The run so far as a [`Replay`]: config, ticks run, every input that
+    /// changed something (a press of a held action, such as key repeat, is
+    /// left out) and the checkpoints taken, plus one for the current tick.
+    /// Input scheduled for later ticks is not included, and neither are
+    /// changes made through [`Session::sim_mut`].
     pub fn replay(&self) -> Replay {
+        let mut checkpoints = self.checkpoints.clone();
+        if checkpoints.last().map(|c| c.tick) != Some(self.tick) {
+            checkpoints.push(self.checkpoint());
+        }
         Replay {
             config: self.config.clone(),
             ticks: self.tick,
+            checkpoints,
             inputs: self
                 .recorded
                 .iter()
@@ -298,6 +356,88 @@ impl<S: Simulation> Session<S> {
     /// so a recording of the session will not reproduce them.
     pub fn sim_mut(&mut self) -> &mut S {
         &mut self.sim
+    }
+
+    /// The fields the simulation registers (see [`Simulation::inspect`]).
+    pub fn state(&self) -> State {
+        State::of(&self.sim)
+    }
+
+    /// The fields matching `patterns` (see [`State::select`]), without
+    /// copying the others.
+    pub fn fields<P: AsRef<str>>(&self, patterns: &[P]) -> Result<State, SimError> {
+        State::of_selected(&self.sim, patterns)
+    }
+
+    /// A hash of the state now: the tick, the generator, the held actions
+    /// and the registered fields.
+    pub fn checkpoint(&self) -> Checkpoint {
+        let mut hasher = StateHasher::new();
+        hasher.word(self.tick);
+        hasher.word(self.rng.state());
+        hasher.word(self.input.held_bits());
+        hasher.sim(&self.sim);
+        Checkpoint {
+            tick: self.tick,
+            hash: hasher.finish(),
+        }
+    }
+
+    /// Checkpoints taken so far, by tick.
+    pub fn checkpoints(&self) -> &[Checkpoint] {
+        &self.checkpoints
+    }
+
+    /// Takes a checkpoint whenever the tick is a multiple of `ticks` from
+    /// now on (default: the tick rate, once per simulated second). 0 stops
+    /// taking them; [`Session::replay`] still adds one for its last tick.
+    pub fn set_checkpoint_every(&mut self, ticks: u64) {
+        self.checkpoint_every = ticks;
+    }
+
+    /// The first replay checkpoint that did not match (see
+    /// [`Session::from_replay`]). Ticks keep running after it.
+    pub fn divergence(&self) -> Option<&Divergence> {
+        self.divergence.as_ref()
+    }
+
+    /// Replay checkpoints reached and matched so far.
+    pub fn checkpoints_matched(&self) -> u64 {
+        self.matched
+    }
+
+    /// Takes a checkpoint now if one is due or expected.
+    fn at_tick_boundary(&mut self) {
+        let tick = self.tick;
+        let take = self.checkpoint_every > 0 && tick.is_multiple_of(self.checkpoint_every);
+        let expected = self.expected.get(&tick).copied();
+        if !take && expected.is_none() {
+            return;
+        }
+        let checkpoint = self.checkpoint();
+        if take {
+            self.checkpoints.push(checkpoint);
+        }
+        if let Some(recorded) = expected {
+            self.verify(tick, recorded, checkpoint.hash);
+        }
+    }
+
+    fn verify(&mut self, tick: u64, recorded: u64, actual: u64) {
+        if self.divergence.is_some() {
+            return;
+        }
+        if recorded == actual {
+            self.matched += 1;
+            self.last_match = Some(tick);
+        } else {
+            self.divergence = Some(Divergence {
+                tick,
+                recorded,
+                actual,
+                last_match: self.last_match,
+            });
+        }
     }
 
     pub fn config(&self) -> &SimConfig {
@@ -374,6 +514,7 @@ impl<S: Simulation> Session<S> {
         };
         self.sim.step(&mut tick);
         self.tick += 1;
+        self.at_tick_boundary();
     }
 
     /// Runs `ticks` ticks.

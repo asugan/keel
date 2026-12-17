@@ -4,7 +4,7 @@
 //! per process; `harness = false` because it needs the main thread. Skips
 //! when there is no display.
 
-use keel_app::{Config, Context, Game, Replay, Setup, Simulation, Tick, wgpu};
+use keel_app::{Config, Context, Game, Inspector, Replay, Session, Setup, Simulation, Tick, wgpu};
 
 /// Counts jumps; drawn as nothing.
 struct Jumps(u32);
@@ -16,6 +16,9 @@ impl Simulation for Jumps {
     }
     fn step(&mut self, tick: &mut Tick<'_>) {
         self.0 += u32::from(tick.input.pressed("jump"));
+    }
+    fn inspect(&self, s: &mut Inspector<'_>) {
+        s.field("jumps", self.0);
     }
 }
 
@@ -29,8 +32,9 @@ impl Game for JumpView {
     fn render(&mut self, _: &mut wgpu::RenderPass<'_>) {}
 }
 
-/// A windowed playback applies the replay's input as ticks pass, and
-/// recording it gives back the replay up to the tick reached.
+/// A windowed playback applies the replay's input as ticks pass, checks
+/// its checkpoints, and recording it gives back the replay up to the tick
+/// reached.
 fn replay_in_a_window() {
     let dir = std::env::temp_dir();
     let input = dir.join(format!("keel-window-test-{}.replay", std::process::id()));
@@ -38,10 +42,19 @@ fn replay_in_a_window() {
         "keel-window-test-{}-out.replay",
         std::process::id()
     ));
-    let mut replay = Replay::new(keel_app::SimConfig::new(5), 600);
+    let mut session = Session::<Jumps>::new(keel_app::SimConfig::new(5)).unwrap();
+    session.set_checkpoint_every(10);
     for tick in 0..300 {
-        replay = replay.press(tick * 2, "jump").release(tick * 2 + 1, "jump");
+        session
+            .schedule(tick * 2, "jump", keel_app::Edge::Press)
+            .unwrap();
+        session
+            .schedule(tick * 2 + 1, "jump", keel_app::Edge::Release)
+            .unwrap();
     }
+    session.run(600);
+    let replay = session.replay();
+    assert_eq!(replay.checkpoints.len(), 61);
     std::fs::write(&input, replay.to_string()).unwrap();
 
     let config = Config::new("keel replay test")
@@ -66,6 +79,12 @@ fn replay_in_a_window() {
     std::fs::remove_file(&output).ok();
 
     assert!(report.ticks > 0, "no ticks in 120 frames");
+    assert_eq!(report.diverged_at, None);
+    assert_eq!(
+        report.checks,
+        report.ticks / 10 + 1,
+        "checkpoints 0, 10, … reached"
+    );
     assert_eq!(recorded.ticks, report.ticks);
     assert_eq!(recorded.config, replay.config);
     let expected: Vec<_> = replay

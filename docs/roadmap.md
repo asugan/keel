@@ -25,7 +25,7 @@ Build the smallest complete loop first: **input → tick → inspect → assert 
 - [x] Define tick-indexed input actions, a seed and a minimal simulation interface independent of rendering. `Simulation`, `Session`, `Actions` and `Rng` in `keel-core`; `Game` draws a `Simulation` and maps keys to actions.
 - [x] Add exact tick execution without sleeping or creating a window. Keep presented frames separate. `Session::run`/`run_until` in tests; `--ticks N --seed N` for every game. Windowed runs still count presented frames separately.
 - [x] Record and replay inputs with seed, content revision and simulation configuration. `Session::replay`, `Replay::run` and a plain-text replay format in `keel-core`; `--record`/`--replay` for every native game, headless or windowed. Replays of another content revision are refused. Not yet in browsers.
-- [ ] Register named state fields and compute stable state checkpoints in a defined order.
+- [x] Register named state fields and compute stable state checkpoints in a defined order. `Simulation::inspect` with `Inspector` (`field`, `group`, `list`); `State` for lookup, selection and diffs; `Checkpoint` hashes fields, generator and held actions. Sessions take one per simulated second; replays carry them as `check` lines, and playback reports the first mismatch with the tick range to examine. `--fields` puts fields in run reports. Native and browser builds give equal checkpoints for `mover`.
 - [ ] Add a scenario runner with timed actions, assertions and first-divergence reporting.
 - [ ] Standardize short diagnostics, stable error codes, JSON, verbose logs and exit status. Preserve existing report compatibility.
 - [ ] Add a proposed `keel verify` entry point for the project's required checks.

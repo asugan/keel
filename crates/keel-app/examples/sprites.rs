@@ -14,8 +14,8 @@
 //! height. `--ticks` runs it alone, without a window, to time the simulation.
 
 use keel_app::{
-    Camera2d, Color, Config, Context, Filter, Frame, Game, Image, Setup, Simulation, Sprite,
-    SpriteBatch, Tick, wgpu,
+    Camera2d, Color, Config, Context, Filter, Frame, Game, Image, Inspector, Setup, Simulation,
+    Sprite, SpriteBatch, Tick, wgpu,
 };
 
 const WORLD: [f32; 2] = [960.0, 540.0];
@@ -72,6 +72,19 @@ impl Simulation for World {
             }
             ball.rotation += ball.spin * dt;
         }
+    }
+
+    fn inspect(&self, s: &mut Inspector<'_>) {
+        s.field("time", self.time);
+        s.list("ball", &self.balls, |s, ball| {
+            s.field("x", ball.position[0]);
+            s.field("y", ball.position[1]);
+            s.field("vx", ball.velocity[0]);
+            s.field("vy", ball.velocity[1]);
+            s.field("rotation", ball.rotation);
+            s.field("spin", ball.spin);
+            s.field("frame", ball.frame);
+        });
     }
 }
 

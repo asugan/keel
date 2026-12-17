@@ -36,7 +36,10 @@ mod web;
 
 pub use config::Config;
 pub use headless::{run_ticks, sim_config};
-pub use keel_core::{Edge, Input, Replay, Rng, Session, Setup, SimConfig, Simulation, Tick};
+pub use keel_core::{
+    Change, Checkpoint, Divergence, Edge, Input, Inspector, Replay, Rng, Session, Setup, SimConfig,
+    Simulation, State, Tick, Value,
+};
 pub use keel_render::{Camera2d, Color, Filter, Gpu, Image, Sprite, SpriteBatch, TextureId, wgpu};
 pub use report::{FrameStats, RunReport, TickReport};
 pub use runner::AppError;
