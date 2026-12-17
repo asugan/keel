@@ -9,7 +9,7 @@
 //! | --- | --- | ---: |
 //! | `E1xx` | command-line usage | 2 |
 //! | `E2xx` | game definition: actions, settings, the build | 3 |
-//! | `E3xx` | input files: replays, scenarios, state field names | 3 |
+//! | `E3xx` | input files: replays, scenarios, state field names, `keel.verify` | 3 |
 //! | `E4xx` | a check failed: an expectation, a checkpoint, a panic | 1 |
 //! | `E5xx` | environment: display, GPU, time, files, tools, browser | 4 |
 //!
@@ -62,6 +62,8 @@ impl Code {
     pub const CHECK_AFTER_END: Code = Code(306);
     /// A state field name that matches no registered field.
     pub const UNKNOWN_FIELD: Code = Code(307);
+    /// A `keel.verify` file that is missing or does not parse.
+    pub const BAD_VERIFY: Code = Code(308);
 
     /// A replay or scenario checkpoint did not match: the run diverged.
     pub const DIVERGED: Code = Code(401);
@@ -69,6 +71,8 @@ impl Code {
     pub const EXPECT_FAILED: Code = Code(402);
     /// The simulation panicked.
     pub const PANICKED: Code = Code(403);
+    /// A `keel verify` check exited unsuccessfully without a Keel report.
+    pub const CHECK_FAILED: Code = Code(404);
 
     /// No display, or the event loop could not start.
     pub const NO_DISPLAY: Code = Code(501);
@@ -108,9 +112,11 @@ impl Code {
         Self::INPUT_AFTER_END,
         Self::CHECK_AFTER_END,
         Self::UNKNOWN_FIELD,
+        Self::BAD_VERIFY,
         Self::DIVERGED,
         Self::EXPECT_FAILED,
         Self::PANICKED,
+        Self::CHECK_FAILED,
         Self::NO_DISPLAY,
         Self::WINDOW_FAILED,
         Self::NO_ADAPTER,

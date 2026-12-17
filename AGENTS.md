@@ -6,9 +6,10 @@ Keel is developed by AI agents. Keep every change checkable without a human look
 
 ```sh
 cargo fmt --all
-cargo clippy --all-targets -- -D warnings
-cargo test
+cargo run -q -p keel-cli -- verify
 ```
+
+`keel verify` runs the checks in [keel.verify](keel.verify) (fmt, clippy, tests, the wasm32 lints and the `mover` scenario) and prints one JSON line. On failure, read `failed[].excerpt` first and open `failed[].log` only if the excerpt is not enough. Rerun just the failed checks by name (`verify test`). A new required check gets a line in `keel.verify`, not a paragraph here.
 
 ## Rules
 
@@ -23,7 +24,7 @@ cargo test
 - GPU tests run on the default adapter. Also run them on the software driver before finishing render changes: `WGPU_ADAPTER_NAME=llvmpipe cargo test -p keel-render`.
 - Check windowed behaviour with `--frames N --screenshot PATH` and read the JSON report; never leave a window open waiting for a human. `crates/keel-app/tests/window.rs` and `replay_window.rs` open real windows (`harness = false`, because winit needs the main thread) and skip without a display. winit allows one event loop per process, so each windowed test needs its own test binary.
 - Stay inside WebGL2 limits (`Limits::downlevel_webgl2_defaults`): no storage buffers in vertex shaders, no `first_instance`/base vertex (offset the vertex buffer slice instead), at most 2048×2048 textures unless the adapter reports more.
-- Everything except tools must also build for the web: `cargo clippy -p keel-render --target wasm32-unknown-unknown -- -D warnings` and `cargo clippy -p keel-app --target wasm32-unknown-unknown --lib --examples -- -D warnings`.
+- Everything except tools must also build for the web; `keel verify` lints `keel-render` and `keel-app` (with examples) for `wasm32-unknown-unknown`.
 - Check web behaviour in a real browser with `cargo run -p keel-cli -- web run --example NAME --screenshot PATH`, once with `--backend webgpu` and once with `--backend webgl2`, and read the JSON. Needs `wasm-bindgen-cli` at the version in `Cargo.lock`, Chrome and ideally `wasm-opt`.
 - Browsers cannot block: no `pollster::block_on`, `std::time::Instant` (use `web_time::Instant`) or `std::process::exit` in code that runs on wasm32. GPU readback on the web is polled (`PendingImage::is_ready`), never waited on.
 - WebGPU canvases have no sRGB format; `WindowSurface::format()` is the sRGB view format to build pipelines for, not the canvas format.

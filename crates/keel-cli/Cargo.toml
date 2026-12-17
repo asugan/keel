@@ -1,6 +1,6 @@
 [package]
 name = "keel-cli"
-description = "Command-line tools for Keel games: web builds, a dev server and headless browser runs."
+description = "Command-line tools for Keel games: web builds, a dev server, headless browser runs and project verification."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

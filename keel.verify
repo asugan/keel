@@ -1,0 +1,10 @@
+keel-verify 1
+# The checks every change to Keel must pass: cargo run -q -p keel-cli -- verify
+# Each runs from this directory without a shell; output goes to
+# target/keel/verify/NAME.log. Format with `cargo fmt --all` first: fmt only checks.
+fmt: cargo fmt --all --check
+clippy: cargo clippy --all-targets -- -D warnings
+test: cargo test
+wasm-render: cargo clippy -p keel-render --target wasm32-unknown-unknown -- -D warnings
+wasm-app: cargo clippy -p keel-app --target wasm32-unknown-unknown --lib --examples -- -D warnings
+scenario: cargo run -q -p keel-app --example mover -- --scenario crates/keel-app/examples/mover.scenario

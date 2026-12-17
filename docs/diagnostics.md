@@ -31,9 +31,17 @@ Successful runs print nothing on stderr.
 
 Reports start with `"schema":1`. Fields may be added without changing the number; it changes only when a field is removed, renamed or changes meaning. `keel web run` keeps the game's own report under `"report"` and reports the game's `error_code` as its own.
 
+## `keel verify`
+
+`keel verify` runs several checks and reports them as one run. Each failed check keeps its own code in `"failed"`. The run fails with the first failure in the file that is about the project; environment failures (`E5xx`) decide the exit status only when nothing else failed, because those checks did not run. The stderr line names the check and its line in `keel.verify`, plus how many other checks failed:
+
+```text
+error[E404]: keel.verify:7: check "test": cargo exited with status 101 (1 more failed check: scenario)
+```
+
 ## Verbose output
 
-`--verbose` (`-v`, or `verbose` in a page URL) adds `keel:` lines on stderr: what was loaded (seed, tick rate, settings, content), every failed expectation, the `--compare` result, checkpoints matched and the elapsed time; in a window also the GPU, surface, first-frame time and skipped frames. It also shows wgpu's warnings. `KEEL_LOG=info|debug|trace` shows more of wgpu's log, with or without `--verbose`. Stdout is unchanged. `keel web run -v` passes the game's notes through as `page log: keel: …` lines.
+`--verbose` (`-v`, or `verbose` in a page URL) adds `keel:` lines on stderr. `keel verify -v` names each check as it starts and gives its time. For a game run, `-v` shows what was loaded (seed, tick rate, settings, content), every failed expectation, the `--compare` result, checkpoints matched and the elapsed time; in a window also the GPU, surface, first-frame time and skipped frames. It also shows wgpu's warnings. `KEEL_LOG=info|debug|trace` shows more of wgpu's log, with or without `--verbose`. Stdout is unchanged. `keel web run -v` passes the game's notes through as `page log: keel: …` lines.
 
 ## Codes
 
@@ -65,13 +73,14 @@ Codes never change meaning. Messages may be reworded; match on the code, not the
 
 | Code | Name | Meaning |
 | --- | --- | --- |
-| E301 | `READ_FAILED` | A replay, scenario, `--compare` file or build output that cannot be read. |
+| E301 | `READ_FAILED` | A replay, scenario, `--compare` file, `keel verify --file` or build output that cannot be read. |
 | E302 | `BAD_REPLAY` | A replay that does not parse. The line is named. |
 | E303 | `BAD_SCENARIO` | A scenario that does not parse, or an expectation that cannot be checked (unknown field, a group instead of a field, an incomparable value). |
 | E304 | `CONTENT_MISMATCH` | A replay recorded, or a scenario written, for another content revision than the one loaded. |
 | E305 | `INPUT_AFTER_END` | Replay input at or after the replay's last tick. |
 | E306 | `CHECK_AFTER_END` | A replay checkpoint after the replay's end. |
 | E307 | `UNKNOWN_FIELD` | A `--fields` name that matches no registered field or group. |
+| E308 | `BAD_VERIFY` | `keel verify` found no `keel.verify` in the current directory or its parents, or the file does not parse. The line is named. |
 
 ### E4xx — a check failed (exit 1)
 
@@ -80,6 +89,7 @@ Codes never change meaning. Messages may be reworded; match on the code, not the
 | E401 | `DIVERGED` | Playing a replay or scenario back did not reproduce a `check` line: one of the ticks in the named range ran differently. Find the tick with `--compare`; if the change is intended, record again. |
 | E402 | `EXPECT_FAILED` | A scenario expectation did not hold, or the run ended before it was checked. The earliest failure is named; the report lists all of them. |
 | E403 | `PANICKED` | The simulation panicked. The message names the tick and the source location. A headless run with `--record` writes a replay that ends with that tick and reproduces the panic. |
+| E404 | `CHECK_FAILED` | A `keel verify` check exited unsuccessfully without a Keel report of its own (a failed `cargo test`, say). The report's `excerpt` holds the log lines that explain it; the whole output is in `log`. A check that prints a Keel report fails with that report's code instead. |
 
 ### E5xx — environment (exit 4)
 
@@ -89,7 +99,7 @@ Codes never change meaning. Messages may be reworded; match on the code, not the
 | E502 | `WINDOW_FAILED` | The window or canvas could not be created. |
 | E503 | `NO_ADAPTER` | No GPU adapter. Try `WGPU_ADAPTER_NAME=llvmpipe`, or a browser with WebGPU or WebGL2. |
 | E504 | `GPU_FAILED` | The GPU failed: device, surface, validation, memory or readback. |
-| E505 | `TIMED_OUT` | The frames, ticks or browser report did not arrive in time (`--timeout`). |
+| E505 | `TIMED_OUT` | The frames, ticks or browser report did not arrive in time (`--timeout`), or a `keel verify` check ran past its `timeout` and was stopped with the processes it started. |
 | E506 | `WRITE_FAILED` | A replay, screenshot or build output could not be written. |
-| E507 | `MISSING_TOOL` | A required tool is missing or the wrong version: cargo, the wasm32 target, wasm-bindgen, Chrome. The message says how to install it. |
+| E507 | `MISSING_TOOL` | A required tool is missing or the wrong version: cargo, the wasm32 target, wasm-bindgen, Chrome, or the program a `keel verify` check runs. The message says how to install it. |
 | E508 | `BROWSER_FAILED` | The browser exited early, the page sent a bad report, or the local server could not start. |

@@ -4,6 +4,7 @@
 //! keel web build --example sprites            # WASM + JS + index.html, sizes as JSON
 //! keel web serve target/keel-web/sprites      # dev server
 //! keel web run --example sprites --frames 120 --screenshot target/keel/web.png
+//! keel verify                                 # the checks in keel.verify
 //! ```
 //!
 //! Every command prints one JSON line on stdout; progress and browser logs go
@@ -14,6 +15,7 @@ mod args;
 mod build;
 mod run;
 mod serve;
+mod verify;
 
 use std::process::ExitCode;
 
@@ -37,6 +39,19 @@ impl<T, E: std::fmt::Display> Coded<T> for Result<T, E> {
 }
 const USAGE: &str = "\
 Usage: keel web <build|serve|run> [options]
+       keel verify [NAME...] [options]
+
+keel verify       Run the project's required checks, listed in keel.verify
+  NAME...               run only these checks
+  --file PATH           use this file instead of the nearest keel.verify
+  --list                print the checks without running them
+  --fail-fast           stop at the first failed check
+  --timeout SECS        limit for each check (default: the file's, or 600)
+  -v, --verbose         say what runs and how long it took (keel: lines)
+  A keel.verify file starts with \"keel-verify 1\", then has one check per
+  line: NAME: [KEY=VALUE ...] PROGRAM ARGS..., run in order from the file's
+  directory without a shell ('quotes' group words). Output goes to
+  target/keel/verify/NAME.log; a failure reports its log lines that matter.
 
 keel web build    Build a game for the browser into target/keel-web/<name>/
   --example NAME        build this example (or --bin NAME)
@@ -89,6 +104,11 @@ fn main() -> ExitCode {
             args::ServeArgs::parse(rest).and_then(|a| serve::command(&a))
         }
         ["web", "run", rest @ ..] => args::RunArgs::parse(rest).and_then(|a| run::command(&a)),
+        ["verify", "-h" | "--help", ..] => {
+            println!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        ["verify", rest @ ..] => args::VerifyArgs::parse(rest).and_then(|a| verify::command(&a)),
         [] | ["-h" | "--help" | "help", ..] | ["web"] | ["web", "-h" | "--help"] => {
             println!("{USAGE}");
             return ExitCode::SUCCESS;
@@ -99,12 +119,14 @@ fn main() -> ExitCode {
                     keel_core::diag::suggest(command, ["build", "serve", "run"])
                         .map_or_else(String::new, |s| format!("; did you mean \"web {s}\"?"))
                 }
+                [command, ..] => keel_core::diag::suggest(command, ["web", "verify"])
+                    .map_or_else(String::new, |s| format!("; did you mean \"{s}\"?")),
                 _ => String::new(),
             };
             Err(Diagnostic::new(
                 Code::UNKNOWN_OPTION,
                 format!(
-                    "unknown command: keel {}{hint} (expected keel web build|serve|run)",
+                    "unknown command: keel {}{hint} (expected keel web build|serve|run or keel verify)",
                     args.join(" ")
                 ),
             ))

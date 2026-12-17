@@ -23,7 +23,7 @@ Keel is designed for agents that **build games**, not for running a language mod
 | Fewer tokens | Return a short answer first. Make detailed logs and images available when the agent needs them. Count retries and failed attempts, too. |
 | Fast games | Keep the simulation independent of the GPU, batch sprites and measure frame times and web download sizes. |
 
-**Early development.** Keel starts with 2D rendering. The runtime, native and browser examples, offscreen rendering and capture tools work today. So do headless simulation ticks, tick-indexed input, plain-text input replays, named state fields, state checkpoints and scenario tests that report the first failing tick. Next in [reproducible gameplay](docs/roadmap.md#phase-2--agent-driven-gameplay): standard diagnostics and error codes. A high-level game API and MCP integration are not available yet.
+**Early development.** Keel starts with 2D rendering. The runtime, native and browser examples, offscreen rendering and capture tools work today. So do headless simulation ticks, tick-indexed input, plain-text input replays, named state fields, state checkpoints, scenario tests that report the first failing tick, stable error codes and a single `keel verify` command for a project's required checks. Next in [reproducible gameplay](docs/roadmap.md#phase-2--agent-driven-gameplay): measuring an agent's first full task. A high-level game API and MCP integration are not available yet.
 
 ## Quickstart
 
@@ -258,6 +258,52 @@ cargo run -q -p keel-app --example mover -- --scenario edited.scenario --compare
 
 In tests, `scenario.run::<Mover>()?` plays a scenario and returns `SimError::ExpectFailed` with the same message. Build scenarios in code with `Scenario::new(ticks).press(0, "right").expect(60, "box.x > 240")`, or read them with `include_str!(…).parse()`. `session.compare(&mut baseline, ticks)` gives the first [`Difference`](crates/keel-core/src/state.rs) between two sessions ([example](crates/keel-core/tests/scenario.rs)). `--scenario` runs headless only. To watch one, add `--record PATH`, then run `--replay PATH --frames N`.
 
+### Verify a project
+
+`keel verify` runs a project's required checks from one plain-text file, `keel.verify`, found in the current directory or its parents. Each line names a check and the command it runs. Checks run in order from the file's directory, without a shell, so they work the same everywhere. Keel's own [keel.verify](keel.verify), without its comments:
+
+```text
+keel-verify 1
+fmt: cargo fmt --all --check
+clippy: cargo clippy --all-targets -- -D warnings
+test: cargo test
+wasm-render: cargo clippy -p keel-render --target wasm32-unknown-unknown -- -D warnings
+wasm-app: cargo clippy -p keel-app --target wasm32-unknown-unknown --lib --examples -- -D warnings
+scenario: cargo run -q -p keel-app --example mover -- --scenario crates/keel-app/examples/mover.scenario
+```
+
+```sh
+cargo run -q -p keel-cli -- verify          # every check
+cargo run -q -p keel-cli -- verify test     # only some, by name
+```
+
+Output from each check goes to `target/keel/verify/NAME.log`. If every check passes, stderr is empty and stdout gets one short line:
+
+```json
+{"error":null,"error_code":null,"failed":[],"file":"keel.verify","ms":6206.4,"passed":["fmt","clippy","test","wasm-render","wasm-app","scenario"],"schema":1,"skipped":[]}
+```
+
+A failure lists the log lines that explain it, such as compiler errors with their location, panics with their message, failed tests and rustfmt diffs, so the agent rarely needs to open the log:
+
+```text
+error[E404]: keel.verify:7: check "test": cargo exited with status 101
+```
+
+```json
+"failed":[{"check":"test","error_code":"E404","error":"cargo exited with status 101","line":7,"log":"target/keel/verify/test.log","ms":10062.4,"excerpt":["test every_code_is_documented ... FAILED","thread 'every_code_is_documented' panicked at crates/keel-core/tests/diagnostics.rs:21:5:","assertion `left == right` failed: docs/diagnostics.md must list every code in order","…","error: test failed, to rerun pass `-p keel-core --test diagnostics`"]}]
+```
+
+A check that prints a Keel report, such as a `--scenario` run, fails with that report's own code and message (`E402` and the scenario line). By default every check runs, so one run shows every failure. The run's exit status comes from the first failure about the project. An environment failure, such as a missing tool (`E507`), sets status 4 only if nothing else failed.
+
+| Line or option | Effect |
+| --- | --- |
+| `NAME: [KEY=VALUE ...] PROGRAM ARGS...` | A check. Names use letters, digits, `-` and `_`. `'single'` and `"double"` quotes group words. For pipes or globs, write `sh -c '...'`. |
+| `timeout SECS` | Time limit for each check, default 600 s. A check that runs longer is stopped with the processes it started (`E505`). |
+| `NAME...` | Run only these checks, in file order. |
+| `--fail-fast` | Stop after the first failed check. Checks that did not run are listed under `"skipped"`. |
+| `--list` | Print the checks without running them. |
+| `--file PATH`, `--timeout SECS`, `-v` | Use another file, override `timeout`, or print each check and its time on stderr. |
+
 <details>
 <summary><strong>Sprite batching example</strong></summary>
 
@@ -318,12 +364,11 @@ Start with the [roadmap](docs/roadmap.md) for priorities and the [contribution g
 | [`keel-core`](crates/keel-core) | Simulation interface, headless sessions, input actions, state fields and checkpoints, replays, scenarios, seeded RNG and fixed-step clock. No window, GPU, audio device or OS dependency. |
 | [`keel-render`](crates/keel-render) | `wgpu` rendering, WGSL shaders, cameras, sprite batching and PNG readback. |
 | [`keel-app`](crates/keel-app) | `winit` window, browser canvas, game loop and run reports. |
-| [`keel-cli`](crates/keel-cli) | Web builds, local server and headless Chrome automation. |
+| [`keel-cli`](crates/keel-cli) | Web builds, local server, headless Chrome automation and `keel verify`. |
 
 ```sh
 cargo fmt --all
-cargo clippy --all-targets -- -D warnings
-cargo test
+cargo run -q -p keel-cli -- verify   # fmt, clippy, tests, wasm32 lint and a scenario
 ```
 
 Include a check that fails without your fix. For visual changes, render offscreen and compare pixels with a tolerance: different GPUs can round interpolated colors differently. See [AGENTS.md](AGENTS.md) for software rendering and browser checks.

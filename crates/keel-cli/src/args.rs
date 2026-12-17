@@ -28,6 +28,8 @@ const RUN_OPTIONS: &[&str] = &[
     "--verbose",
 ];
 
+const VERIFY_OPTIONS: &[&str] = &["--file", "--list", "--fail-fast", "--timeout", "--verbose"];
+
 /// `unknown option "--x"`, with the closest of `options`.
 fn unknown<'a>(arg: &str, options: impl IntoIterator<Item = &'a str>) -> Diagnostic {
     let hint = keel_core::diag::suggest(arg, options)
@@ -80,6 +82,51 @@ pub struct RunArgs {
     pub timeout: Duration,
     /// Pass `verbose` to the game, whose `keel:` notes then reach stderr.
     pub verbose: bool,
+}
+
+/// `keel verify [NAME...]`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct VerifyArgs {
+    /// Run only these checks (all when empty).
+    pub checks: Vec<String>,
+    /// The file to use instead of the nearest `keel.verify`.
+    pub file: Option<PathBuf>,
+    pub list: bool,
+    pub fail_fast: bool,
+    /// Per-check limit, overriding the file's `timeout`.
+    pub timeout: Option<Duration>,
+    pub verbose: bool,
+}
+
+impl VerifyArgs {
+    pub fn parse(args: &[&str]) -> Result<Self, Diagnostic> {
+        let mut verify = Self::default();
+        let mut rest = args.iter().copied();
+        while let Some(arg) = rest.next() {
+            let mut value = || {
+                rest.next()
+                    .ok_or_else(|| bad(format!("{arg} needs a value")))
+            };
+            match arg {
+                "--file" => verify.file = Some(value()?.into()),
+                "--list" => verify.list = true,
+                "--fail-fast" => verify.fail_fast = true,
+                "--timeout" => {
+                    let v = value()?;
+                    verify.timeout = Some(
+                        crate::verify::parse_secs(v)
+                            .map_err(|err| bad(format!("--timeout: {err}")))?,
+                    );
+                }
+                "-v" | "--verbose" => verify.verbose = true,
+                _ if arg.starts_with('-') => {
+                    return Err(unknown(arg, VERIFY_OPTIONS.iter().copied()));
+                }
+                name => verify.checks.push(name.into()),
+            }
+        }
+        Ok(verify)
+    }
 }
 
 impl BuildArgs {
@@ -376,6 +423,29 @@ mod tests {
             Code::BAD_OPTION_VALUE
         );
         assert_eq!(RunArgs::parse(&[]).unwrap_err().code, Code::OPTION_CONFLICT);
+    }
+
+    #[test]
+    fn verify_takes_names_and_options() {
+        let v =
+            VerifyArgs::parse(&["test", "--fail-fast", "fmt", "--timeout", "2.5", "-v"]).unwrap();
+        assert_eq!(v.checks, ["test", "fmt"]);
+        assert!(v.fail_fast && v.verbose && !v.list);
+        assert_eq!(v.timeout, Some(Duration::from_millis(2500)));
+        let err = VerifyArgs::parse(&["--fail-fats"]).unwrap_err();
+        assert_eq!(err.code, Code::UNKNOWN_OPTION);
+        assert!(
+            err.message.ends_with("did you mean \"--fail-fast\"?"),
+            "{err}"
+        );
+        assert_eq!(
+            VerifyArgs::parse(&["--timeout", "0"]).unwrap_err().code,
+            Code::BAD_OPTION_VALUE
+        );
+        assert_eq!(
+            VerifyArgs::parse(&["--file"]).unwrap_err().code,
+            Code::BAD_OPTION_VALUE
+        );
     }
 
     #[test]
