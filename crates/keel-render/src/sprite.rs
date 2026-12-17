@@ -6,7 +6,20 @@ use crate::{Camera2d, Color, Gpu, Image, RenderError};
 /// A texture owned by a [`SpriteBatch`], returned by
 /// [`SpriteBatch::add_texture`]. Only valid for the batch that created it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct TextureId(u32);
+pub struct TextureId {
+    index: u32,
+    // Texture limits stay far below u16::MAX (16384 on desktop GPUs), and a
+    // smaller id keeps `Sprite` and run checks small.
+    width: u16,
+    height: u16,
+}
+
+impl TextureId {
+    /// Width and height in pixels.
+    pub fn size(self) -> [u32; 2] {
+        [self.width.into(), self.height.into()]
+    }
+}
 
 /// How a texture is sampled when it is drawn larger or smaller than its size.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -35,7 +48,8 @@ pub struct Sprite {
     /// Rotation in radians around the pivot.
     pub rotation: f32,
     /// Texture area to show as `[u0, v0, u1, v1]` in `0..1`, `(0, 0)` at
-    /// the top left of the texture. Swap `u0` and `u1` to mirror.
+    /// the top left of the texture; `u0 > u1` mirrors. Usually set with
+    /// [`Sprite::with_region`] in pixels.
     pub uv: [f32; 4],
     /// Multiplied with the texture. Straight (not premultiplied) alpha.
     pub color: Color,
@@ -75,15 +89,37 @@ impl Sprite {
         self
     }
 
-    /// Mirrors the sprite horizontally.
-    pub fn flip_x(mut self) -> Self {
-        self.uv.swap(0, 2);
+    /// Shows only the pixel area `x, y, width, height` of the texture, e.g.
+    /// one frame of a sprite sheet (`(0, 0)` is its top left pixel). Keeps
+    /// the mirroring set by [`flip_x`](Self::flip_x) and
+    /// [`flip_y`](Self::flip_y), before or after.
+    pub fn with_region(self, x: u32, y: u32, width: u32, height: u32) -> Self {
+        let [tw, th] = self.texture.size().map(|n| n as f32);
+        let (fx, fy) = (self.uv[0] > self.uv[2], self.uv[1] > self.uv[3]);
+        let uv = [
+            x as f32 / tw,
+            y as f32 / th,
+            (x + width) as f32 / tw,
+            (y + height) as f32 / th,
+        ];
+        self.with_uv(uv).flip_x(fx).flip_y(fy)
+    }
+
+    /// Mirrors the sprite left to right when `mirrored` is true, e.g.
+    /// `.flip_x(facing_left)`. Sets the mirroring; calling it twice does not
+    /// undo it.
+    pub fn flip_x(mut self, mirrored: bool) -> Self {
+        if (self.uv[0] > self.uv[2]) != mirrored {
+            self.uv.swap(0, 2);
+        }
         self
     }
 
-    /// Mirrors the sprite vertically.
-    pub fn flip_y(mut self) -> Self {
-        self.uv.swap(1, 3);
+    /// Mirrors the sprite top to bottom when `mirrored` is true.
+    pub fn flip_y(mut self, mirrored: bool) -> Self {
+        if (self.uv[1] > self.uv[3]) != mirrored {
+            self.uv.swap(1, 3);
+        }
         self
     }
 }
@@ -122,8 +158,6 @@ pub struct SpriteBatch {
 
 struct TextureEntry {
     bind_group: wgpu::BindGroup,
-    width: u32,
-    height: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -305,7 +339,11 @@ impl SpriteBatch {
             camera_buffer,
             camera_bind_group,
             textures: Vec::new(),
-            white: TextureId(0),
+            white: TextureId {
+                index: 0,
+                width: 1,
+                height: 1,
+            },
             instances: Vec::new(),
             runs: Vec::new(),
             buffer: None,
@@ -339,8 +377,16 @@ impl SpriteBatch {
         if width == 0 || height == 0 {
             return Err(RenderError::Texture("image has no pixels".into()));
         }
-        let id =
-            TextureId(u32::try_from(self.textures.len()).expect("fewer than 4 billion textures"));
+        let (Ok(w16), Ok(h16)) = (u16::try_from(width), u16::try_from(height)) else {
+            return Err(RenderError::Texture(format!(
+                "{width}x{height} is larger than 65535 pixels on a side"
+            )));
+        };
+        let id = TextureId {
+            index: u32::try_from(self.textures.len()).expect("fewer than 4 billion textures"),
+            width: w16,
+            height: h16,
+        };
 
         let size = wgpu::Extent3d {
             width,
@@ -392,11 +438,7 @@ impl SpriteBatch {
                 },
             ],
         });
-        self.textures.push(TextureEntry {
-            bind_group,
-            width,
-            height,
-        });
+        self.textures.push(TextureEntry { bind_group });
         Ok(id)
     }
 
@@ -407,8 +449,8 @@ impl SpriteBatch {
 
     /// Size of a texture in pixels.
     pub fn texture_size(&self, texture: TextureId) -> (u32, u32) {
-        let entry = &self.textures[texture.0 as usize];
-        (entry.width, entry.height)
+        let [width, height] = texture.size();
+        (width, height)
     }
 
     /// UV rectangle for the pixel area `x, y, width, height` of a texture,
@@ -431,9 +473,10 @@ impl SpriteBatch {
     }
 
     /// Queues a sprite on top of those pushed before.
+    #[inline]
     pub fn push(&mut self, sprite: &Sprite) {
         assert!(
-            (sprite.texture.0 as usize) < self.textures.len(),
+            (sprite.texture.index as usize) < self.textures.len(),
             "{:?} does not belong to this SpriteBatch",
             sprite.texture
         );
@@ -542,7 +585,11 @@ impl SpriteBatch {
             }
             let count = run.count.min(self.prepared as u32 - run.start);
             if bound != Some(run.texture) {
-                pass.set_bind_group(1, &self.textures[run.texture.0 as usize].bind_group, &[]);
+                pass.set_bind_group(
+                    1,
+                    &self.textures[run.texture.index as usize].bind_group,
+                    &[],
+                );
                 bound = Some(run.texture);
             }
             // Offsetting the buffer instead of using `first_instance` keeps
@@ -576,7 +623,34 @@ fn premultiply(pixels: &[u8]) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::premultiply;
+    use super::*;
+
+    fn sheet() -> Sprite {
+        let texture = TextureId {
+            index: 0,
+            width: 64,
+            height: 16,
+        };
+        Sprite::new(texture, [0.0, 0.0], [16.0, 16.0])
+    }
+
+    #[test]
+    fn region_is_in_pixels_and_keeps_the_mirroring() {
+        let frame = sheet().with_region(16, 0, 16, 16);
+        assert_eq!(frame.uv, [0.25, 0.0, 0.5, 1.0]);
+        let mirrored = [0.5, 0.0, 0.25, 1.0];
+        assert_eq!(frame.flip_x(true).uv, mirrored);
+        assert_eq!(sheet().flip_x(true).with_region(16, 0, 16, 16).uv, mirrored);
+        assert_eq!(frame.flip_y(true).uv, [0.25, 1.0, 0.5, 0.0]);
+    }
+
+    #[test]
+    fn flip_sets_the_mirroring_instead_of_toggling() {
+        let frame = sheet().with_region(16, 0, 16, 16);
+        assert_eq!(frame.flip_x(true).flip_x(true).uv, frame.flip_x(true).uv);
+        assert_eq!(frame.flip_x(true).flip_x(false).uv, frame.uv);
+        assert_eq!(frame.flip_x(false).uv, frame.uv);
+    }
 
     #[test]
     fn premultiply_keeps_opaque_and_clears_transparent() {

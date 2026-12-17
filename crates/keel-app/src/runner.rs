@@ -3,7 +3,8 @@ use std::sync::Arc;
 
 use keel_core::{Action, ActionRef, Code, Diagnostic, FixedClock, Session};
 use keel_render::{
-    FrameOutcome, Gpu, PendingImage, RenderError, SkipReason, SurfaceOptions, WindowSurface,
+    FrameOutcome, Gpu, Painter, PendingImage, RenderError, SkipReason, SurfaceOptions,
+    WindowSurface,
 };
 use web_time::Instant;
 use winit::application::ApplicationHandler;
@@ -194,6 +195,7 @@ struct Runner<G: Game> {
 struct Running<G: Game> {
     gpu: Gpu,
     surface: WindowSurface,
+    painter: Painter,
     game: G,
     clock: FixedClock,
     frames: u64,
@@ -394,11 +396,13 @@ impl<G: Game> Runner<G> {
                 crate::headless::describe(self.session.config()),
             )
         });
+        let mut painter = Painter::new(&gpu, surface.format());
         let game = G::new(
-            &Context {
+            &mut Context {
                 gpu: &gpu,
                 surface_format: surface.format(),
                 size: surface.size(),
+                painter: &mut painter,
             },
             self.session.sim(),
         );
@@ -406,6 +410,7 @@ impl<G: Game> Runner<G> {
         self.state = Some(Running {
             gpu,
             surface,
+            painter,
             game,
             clock: FixedClock::new(self.session.config().tick_hz, 8),
             frames: 0,
@@ -461,21 +466,29 @@ impl<G: Game> Runner<G> {
         let capture = is_last && self.config.screenshot.is_some();
         let size = state.surface.size();
         if size.0 > 0 && size.1 > 0 {
+            state
+                .game
+                .draw(&mut state.painter.begin(size.0, size.1), &frame);
             state.game.prepare(
-                &Context {
+                &mut Context {
                     gpu: &state.gpu,
                     surface_format: state.surface.format(),
                     size,
+                    painter: &mut state.painter,
                 },
                 &frame,
             );
+            state.painter.prepare(&state.gpu);
         }
-        let clear = state.game.clear_color(&frame);
+        let clear = state.painter.clear_color();
         window.pre_present_notify();
-        let game = &mut state.game;
+        let (game, painter) = (&mut state.game, &state.painter);
         let outcome = state
             .surface
-            .render(&state.gpu, clear, capture, |pass| game.render(pass))
+            .render(&state.gpu, clear, capture, |pass| {
+                painter.render(pass);
+                game.render(pass);
+            })
             .map_err(|err| render_error("", &err))?;
         let presented_at = Instant::now();
 

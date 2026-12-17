@@ -15,8 +15,11 @@
 //! # Ok::<(), keel_render::RenderError>(())
 //! ```
 //!
-//! 2D games draw with [`SpriteBatch`]: textured, tinted, rotated quads in
-//! one instanced draw call per texture, seen through a [`Camera2d`].
+//! 2D games draw with [`Draw`]: rectangles, sprites and text in world units
+//! through an aspect-keeping camera, queued on a [`Painter`] that `keel-app`
+//! runs for them. Underneath is [`SpriteBatch`]: textured, tinted, rotated
+//! quads in one instanced draw call per texture, seen through a
+//! [`Camera2d`].
 //!
 //! For windows, [`Gpu::with_window`] creates the GPU together with a
 //! [`WindowSurface`]; the `keel-app` crate does this for you.
@@ -28,7 +31,9 @@
 mod camera;
 mod color;
 pub mod debug;
+mod draw;
 mod error;
+mod font;
 mod gpu;
 mod image;
 mod offscreen;
@@ -39,6 +44,7 @@ mod surface;
 
 pub use camera::Camera2d;
 pub use color::Color;
+pub use draw::{Draw, Painter, frame_at};
 pub use error::RenderError;
 pub use gpu::{AdapterSummary, Gpu};
 pub use image::Image;

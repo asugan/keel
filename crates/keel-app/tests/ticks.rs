@@ -3,7 +3,9 @@
 
 use std::path::PathBuf;
 
-use keel_app::{Config, Context, Game, Inspector, KeyCode, Setup, Simulation, Tick, Value, wgpu};
+use keel_app::{
+    Config, Context, Draw, Frame, Game, Inspector, KeyCode, Setup, Simulation, Tick, Value,
+};
 
 struct Counter {
     ticks: u64,
@@ -456,10 +458,10 @@ fn rejects_a_wrong_key_binding_before_opening_a_window() {
     impl Game for BadBinding {
         type Sim = Counter;
         const BINDINGS: &'static [(KeyCode, &'static str)] = &[(KeyCode::Space, "jmup")];
-        fn new(_: &Context<'_>, _: &Counter) -> Self {
+        fn new(_: &mut Context<'_>, _: &Counter) -> Self {
             BadBinding
         }
-        fn render(&mut self, _: &mut wgpu::RenderPass<'_>) {}
+        fn draw(&mut self, _: &mut Draw<'_>, _: &Frame<'_, Counter>) {}
     }
     let err = keel_app::run::<BadBinding>(config(&[])).unwrap_err();
     assert_eq!(err.code, keel_app::Code::UNKNOWN_ACTION);
@@ -474,10 +476,10 @@ fn windowed_run_refuses_ticks() {
     struct Plain;
     impl Game for Plain {
         type Sim = ();
-        fn new(_: &Context<'_>, _: &()) -> Self {
+        fn new(_: &mut Context<'_>, _: &()) -> Self {
             Plain
         }
-        fn render(&mut self, _: &mut wgpu::RenderPass<'_>) {}
+        fn draw(&mut self, _: &mut Draw<'_>, _: &Frame<'_, ()>) {}
     }
     assert!(keel_app::run::<Plain>(config(&["--ticks", "1"])).is_err());
     assert!(keel_app::run::<Plain>(config(&["--replay", "a.replay"])).is_err());

@@ -142,7 +142,7 @@ The project has one scene, a player that walks into a coin. `src/sim.rs` holds t
 
 A game has two parts. The [`Simulation`](crates/keel-core/src/sim.rs) holds state and rules. It advances in fixed ticks, reads named input actions such as `"left"` or `"jump"`, and uses only the seeded generator it is given. It never touches a window or GPU, so it runs headless in tests. The [`Game`](crates/keel-app/src/lib.rs) draws the simulation once per displayed frame and maps keys to actions. Call `keel_app::launch` from the same entry point on native and web.
 
-Start with [mover](crates/keel-app/examples/mover.rs) for input and interpolation, [triangle](crates/keel-app/examples/triangle.rs) for a minimal pipeline or [sprites](crates/keel-app/examples/sprites.rs) for a stress test with a camera and texture atlas.
+Start with [mover](crates/keel-app/examples/mover.rs) for input and interpolation, [sprites](crates/keel-app/examples/sprites.rs) for a stress test with cameras, an atlas and text, or [triangle](crates/keel-app/examples/triangle.rs) for a custom wgpu pipeline.
 
 | Item | Responsibility |
 | --- | --- |
@@ -150,9 +150,11 @@ Start with [mover](crates/keel-app/examples/mover.rs) for input and interpolatio
 | `Simulation::new`, `step` | Build the initial state from the seed and settings. Advance one tick from that tick's input. |
 | `Simulation::inspect` | Register the state fields by name, in a fixed order: everything later ticks depend on. Tests, reports and checkpoints read them. |
 | `Game::BINDINGS` | Map physical keys to actions, e.g. `(KeyCode::KeyA, "left")`. |
-| `Game::new` | Create the sprite batch and upload textures. |
-| `Game::prepare` | Read the simulation (`frame.sim`, `frame.alpha` for interpolation), queue sprites and upload the batch. |
-| `Game::render` | Draw only. WebGL2 capture can call this twice for the same frame. |
+| `Game::new` | Load textures (`ctx.add_png`). |
+| `Game::draw` | Read the simulation (`frame.sim`, `frame.lerp` for interpolation) and draw it: `d.clear`, a camera (`d.fit`), then `d.rect`, `d.sprite` and `d.text`. No GPU code. |
+| `Game::prepare`, `render` | Optional, for wgpu pipelines of your own. `render` may run twice for a captured frame, so it must only draw. |
+
+The whole game-facing API, with tested examples, is in [docs/api.md](docs/api.md).
 
 ```sh
 # Exactly 600 ticks (10 simulated seconds) without a window or GPU, then the box's fields:
@@ -318,27 +320,21 @@ A check that prints a Keel report, such as a `--scenario` run, fails with that r
 | `--file PATH`, `--timeout SECS`, `-v` | Use another file, override `timeout`, or print each check and its time on stderr. |
 
 <details>
-<summary><strong>Sprite batching example</strong></summary>
+<summary><strong>Drawing example</strong></summary>
 
 ```rust
-// During setup, with the GPU and surface format from Context:
-let mut batch = SpriteBatch::new(gpu, surface_format);
-let hero = batch.add_texture(gpu, &Image::load_png("hero.png")?, Filter::Nearest)?;
+// In Game::new:
+let hero = ctx.add_png(include_bytes!("../assets/hero.png"), Filter::Nearest)?;
 
-// In prepare, using the stored batch and texture handle:
-batch.clear();
-batch.push(&Sprite::new(hero, [100.0, 80.0], [32.0, 32.0])
+// In Game::draw:
+d.fit([320.0, 180.0]); // the whole area, as large as fits
+d.sprite(Sprite::new(hero, [100.0, 80.0], [32.0, 32.0])
     .with_pivot([0.5, 0.5])
     .with_rotation(0.3));
-batch.prepare(gpu, &Camera2d::screen(width, height));
-
-// In render:
-batch.draw(pass);
+d.text([4.0, 4.0], format_args!("SCORE {}", score), 8.0, Color::WHITE);
 ```
 
-`Camera2d::screen` puts the origin at the top left with positive Y pointing down. One unit is one pixel. For a world camera, use `Camera2d::new(center, viewport)` and adjust `zoom`.
-
-`SpriteBatch` uses GPU instancing. Consecutive sprites sharing a texture take one draw call. Group frames in an atlas where draw order permits. Keel premultiplies alpha on upload to avoid fringes with linear filtering.
+Positive Y points down. A camera keeps the aspect ratio and shows more world where the window has room to spare. Everything is drawn in call order with GPU instancing: consecutive sprites sharing a texture take one draw call, and rectangles and text share one. Keel premultiplies alpha on upload to avoid fringes with linear filtering. See [docs/api.md](docs/api.md).
 
 </details>
 

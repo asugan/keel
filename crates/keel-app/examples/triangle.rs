@@ -1,4 +1,5 @@
-//! The debug triangle in a window, spinning at a fixed simulation rate.
+//! The debug triangle in a window, spinning at a fixed simulation rate: a
+//! custom wgpu pipeline (`Game::render`) next to `Game::draw`.
 //!
 //! ```sh
 //! cargo run -p keel-app --example triangle
@@ -6,7 +7,9 @@
 //! cargo run -p keel-cli -- web run --example triangle --screenshot target/keel/web.png
 //! ```
 
-use keel_app::{Color, Config, Context, Frame, Game, Inspector, Setup, Simulation, Tick, wgpu};
+use keel_app::{
+    Color, Config, Context, Draw, Frame, Game, Inspector, Setup, Simulation, Tick, wgpu,
+};
 use keel_render::debug::TrianglePipeline;
 
 /// Seconds of simulated time, advanced only by fixed steps.
@@ -35,16 +38,16 @@ struct Triangle {
 impl Game for Triangle {
     type Sim = Clock;
 
-    fn new(ctx: &Context<'_>, _: &Clock) -> Self {
+    fn new(ctx: &mut Context<'_>, _: &Clock) -> Self {
         Self {
-            pipeline: TrianglePipeline::new(ctx.gpu, ctx.surface_format),
+            pipeline: TrianglePipeline::new(ctx.gpu(), ctx.surface_format()),
         }
     }
 
-    fn clear_color(&self, frame: &Frame<'_, Clock>) -> Color {
+    fn draw(&mut self, d: &mut Draw<'_>, frame: &Frame<'_, Clock>) {
         // Slowly pulsing background, driven by simulated time.
         let t = (frame.sim.time * 0.5).sin() as f32 * 0.5 + 0.5;
-        Color::rgb(0.01, 0.01 + 0.02 * t, 0.03)
+        d.clear(Color::rgb(0.01, 0.01 + 0.02 * t, 0.03));
     }
 
     fn render(&mut self, pass: &mut wgpu::RenderPass<'_>) {

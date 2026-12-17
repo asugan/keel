@@ -14,17 +14,30 @@
 //! [`launch`] handles both:
 //!
 //! ```no_run
-//! # use keel_app::{Config, Context, Game, wgpu};
-//! # struct MyGame;
-//! # impl Game for MyGame {
-//! #     type Sim = ();
-//! #     fn new(_: &Context<'_>, _: &()) -> Self { MyGame }
-//! #     fn render(&mut self, _: &mut wgpu::RenderPass<'_>) {}
-//! # }
+//! use keel_app::{Color, Config, Context, Draw, Frame, Game};
+//!
+//! struct Hello;
+//!
+//! impl Game for Hello {
+//!     type Sim = ();
+//!
+//!     fn new(_: &mut Context<'_>, _: &()) -> Self {
+//!         Hello
+//!     }
+//!
+//!     fn draw(&mut self, d: &mut Draw<'_>, frame: &Frame<'_, ()>) {
+//!         d.fit([160.0, 90.0]);
+//!         d.text([8.0, 8.0], format_args!("TICK {}", frame.tick), 8.0, Color::WHITE);
+//!     }
+//! }
+//!
 //! fn main() {
-//!     keel_app::launch::<MyGame>(Config::new("My game"));
+//!     keel_app::launch::<Hello>(Config::new("Hello"));
 //! }
 //! ```
+//!
+//! The API games use is described, with tested examples, in Keel's
+//! `docs/api.md`.
 //!
 //! For the web, build with `keel web build` (see the `keel-cli` crate).
 
@@ -42,7 +55,10 @@ pub use keel_core::{
     Change, Checkpoint, Code, Diagnostic, Difference, Divergence, Edge, Input, Inspector, Replay,
     Rng, Scenario, Session, Setup, SimConfig, Simulation, State, Tick, Value,
 };
-pub use keel_render::{Camera2d, Color, Filter, Gpu, Image, Sprite, SpriteBatch, TextureId, wgpu};
+pub use keel_render::{
+    Camera2d, Color, Draw, Filter, Gpu, Image, Painter, RenderError, Sprite, SpriteBatch,
+    TextureId, frame_at, wgpu,
+};
 pub use report::{CompareReport, FrameStats, RunReport, SCHEMA, ScenarioReport, TickReport};
 pub use runner::AppError;
 #[cfg(not(target_arch = "wasm32"))]
@@ -50,6 +66,12 @@ pub use runner::run;
 #[cfg(target_arch = "wasm32")]
 pub use runner::spawn;
 pub use winit::keyboard::KeyCode;
+
+/// `docs/api.md`, whose Rust blocks run as doctests so the API reference
+/// stays true.
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/api.md")]
+pub struct ApiReference;
 
 /// Runs `G` with the standard options applied: from the command line
 /// natively, from the page URL in a browser (failures go to the console and
@@ -112,13 +134,44 @@ pub fn setting(name: &str) -> Option<String> {
     }
 }
 
-/// What a game gets when it is created and before each frame.
+/// What a game gets when it is created (and, in [`Game::prepare`], before
+/// each frame): textures to load, and the GPU for custom rendering.
 pub struct Context<'a> {
-    pub gpu: &'a Gpu,
-    /// Format of the window surface; pipelines must target it.
-    pub surface_format: wgpu::TextureFormat,
+    gpu: &'a Gpu,
+    surface_format: wgpu::TextureFormat,
+    size: (u32, u32),
+    painter: &'a mut Painter,
+}
+
+impl Context<'_> {
+    /// Uploads an image for [`Sprite`]s drawn with [`Draw::sprite`].
+    /// Fails if it is larger than the GPU allows (2048×2048 is safe
+    /// everywhere).
+    pub fn add_texture(&mut self, image: &Image, filter: Filter) -> Result<TextureId, RenderError> {
+        self.painter.add_texture(self.gpu, image, filter)
+    }
+
+    /// Decodes a PNG and uploads it, e.g.
+    /// `ctx.add_png(include_bytes!("../assets/hero.png"), Filter::Nearest)`.
+    pub fn add_png(&mut self, png: &[u8], filter: Filter) -> Result<TextureId, RenderError> {
+        self.add_texture(&Image::decode_png(png)?, filter)
+    }
+
     /// Window size in physical pixels.
-    pub size: (u32, u32),
+    pub fn size(&self) -> (u32, u32) {
+        self.size
+    }
+
+    /// Advanced: the GPU, for pipelines of your own (see [`Game::render`]).
+    pub fn gpu(&self) -> &Gpu {
+        self.gpu
+    }
+
+    /// Advanced: the format of the window surface; pipelines of your own
+    /// must target it.
+    pub fn surface_format(&self) -> wgpu::TextureFormat {
+        self.surface_format
+    }
 }
 
 /// The simulation as of a displayed frame.
@@ -131,10 +184,21 @@ pub struct Frame<'a, S> {
     pub alpha: f64,
 }
 
+impl<S> Frame<'_, S> {
+    /// The point between `previous` (before the last tick) and `current`
+    /// that matches this frame's real time, for smooth motion at any frame
+    /// rate: `frame.lerp(world.previous, world.player)`.
+    pub fn lerp(&self, previous: [f32; 2], current: [f32; 2]) -> [f32; 2] {
+        let t = self.alpha as f32;
+        [0, 1].map(|i| previous[i] + (current[i] - previous[i]) * t)
+    }
+}
+
 /// The presentation of a [`Simulation`], driven by [`run`].
 ///
 /// The runner owns the simulation and steps it at `Config::update_hz`; the
-/// game only reads it. Use `type Sim = ()` for a game that only draws.
+/// game reads it and draws it in [`Game::draw`], once per displayed frame.
+/// Use `type Sim = ()` for a game that only draws.
 pub trait Game: Sized + 'static {
     type Sim: Simulation;
 
@@ -144,25 +208,27 @@ pub trait Game: Sized + 'static {
     /// action names fail the run at start.
     const BINDINGS: &'static [(KeyCode, &'static str)] = &[];
 
-    /// Called once the window and GPU exist. Create pipelines and load
-    /// resources here.
-    fn new(ctx: &Context<'_>, sim: &Self::Sim) -> Self;
+    /// Called once the window exists. Load textures here
+    /// ([`Context::add_png`]).
+    fn new(ctx: &mut Context<'_>, sim: &Self::Sim) -> Self;
 
-    /// Colour the frame is cleared to before [`Game::render`].
-    fn clear_color(&self, frame: &Frame<'_, Self::Sim>) -> Color {
-        let _ = frame;
-        Color::BLACK
-    }
+    /// Draws one frame from the simulation: [`Draw::clear`], a camera
+    /// ([`Draw::fit`]), then rectangles, sprites and text, back to front.
+    /// Runs once per displayed frame and must only draw: change no state
+    /// that later frames depend on, and derive animation from
+    /// `frame.tick` ([`frame_at`]), not from a counter in the view.
+    fn draw(&mut self, d: &mut Draw<'_>, frame: &Frame<'_, Self::Sim>);
 
-    /// Called once per frame before [`Game::render`], outside the render
-    /// pass: queue sprites and upload them here (e.g.
-    /// [`SpriteBatch::prepare`]). `ctx.size` is the current window size.
-    fn prepare(&mut self, ctx: &Context<'_>, frame: &Frame<'_, Self::Sim>) {
+    /// Advanced, for pipelines of your own: called after [`Game::draw`],
+    /// outside the render pass, to upload what [`Game::render`] draws.
+    fn prepare(&mut self, ctx: &mut Context<'_>, frame: &Frame<'_, Self::Sim>) {
         let _ = (ctx, frame);
     }
 
-    /// Records draw commands for one frame. May run twice for a frame that
-    /// is captured as a screenshot (see `WindowSurface::render`), so draw
-    /// only; change state in `update` or `prepare`.
-    fn render(&mut self, pass: &mut wgpu::RenderPass<'_>);
+    /// Advanced, for pipelines of your own: records draw commands on top of
+    /// what [`Game::draw`] drew. May run twice for a frame that is captured
+    /// as a screenshot (see `WindowSurface::render`), so draw only.
+    fn render(&mut self, pass: &mut wgpu::RenderPass<'_>) {
+        let _ = pass;
+    }
 }

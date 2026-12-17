@@ -4,7 +4,9 @@
 //! per process; `harness = false` because it needs the main thread. Skips
 //! when there is no display.
 
-use keel_app::{Config, Context, Game, Inspector, Replay, Session, Setup, Simulation, Tick, wgpu};
+use keel_app::{
+    Config, Context, Draw, Frame, Game, Inspector, Replay, Session, Setup, Simulation, Tick,
+};
 
 /// Counts jumps; drawn as nothing.
 struct Jumps(u32);
@@ -26,10 +28,10 @@ struct JumpView;
 
 impl Game for JumpView {
     type Sim = Jumps;
-    fn new(_: &Context<'_>, _: &Jumps) -> Self {
+    fn new(_: &mut Context<'_>, _: &Jumps) -> Self {
         JumpView
     }
-    fn render(&mut self, _: &mut wgpu::RenderPass<'_>) {}
+    fn draw(&mut self, _: &mut Draw<'_>, _: &Frame<'_, Jumps>) {}
 }
 
 /// A windowed playback applies the replay's input as ticks pass, checks

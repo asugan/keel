@@ -168,6 +168,29 @@ These are proposed targets, not guarantees. Pin hardware, browser, resolution, w
 | Entity query | < 100 tokens |
 | API lookup | < 300 tokens |
 
+### Drawing API cost
+
+Phase 3.2 moved camera transforms to the CPU: `Draw` turns each quad into window pixels as it is queued, so a camera change never adds a draw call. Measured with the `sprites` example: 100,000 sprites, 960×540, GTX 1060, release, `--frames 600 --no-vsync`, `frame_cpu` (simulation included), median of three runs, alternating cases. `batch` is the same frame through the example's own `SpriteBatch` (`KEEL_PATH=batch`).
+
+| Case | Mean ms | p95 ms |
+| --- | ---: | ---: |
+| Before 3.2 (`1e0116a`), batch, whole world | 3.36 | 3.74 |
+| batch, whole world | 3.41 | 3.87 |
+| `Draw`, `fit` | 3.49 | 3.88 |
+| batch, pixel camera | 3.40 | 3.82 |
+| `Draw`, no camera | 3.43 | 3.87 |
+| batch, moving camera | 3.36 | 3.69 |
+| `Draw`, moving camera | 3.44 | 3.79 |
+| `Draw`, `fit`, then a HUD camera, panel and two lines of text | 3.42 | 3.84 |
+| `Draw`, `fit`, plus 200 lines of 40 characters (~7,000 glyphs) | 3.62 | 4.00 |
+| batch, no rotation | 2.39 | 2.69 |
+| `Draw`, no rotation | 2.46 | 2.77 |
+
+- `Draw` costs 0.03–0.08 ms per 100,000 sprites over a hand-written batch (1–3%); switching cameras costs nothing measurable. Rotation (`sin_cos` per sprite) costs about 1 ms either way.
+- Two things first made it look worse. Building sprites through an iterator chain in the example cost ~0.25 ms, and a 12-byte `TextureId` (it now carries the texture size for `Sprite::with_region`) cost ~0.1 ms in `SpriteBatch::push`. The example now pushes from plain loops, and the id stores the size as `u16`, which every GPU texture limit fits.
+- Web download for `mover`: 730,556 → 731,679 bytes Brotli (+1.1 KB) for the font table and `Draw`. The generated game is 732,211 bytes.
+- Context for a fresh agent: the template's `view.rs` fell from 2,307 to 1,952 bytes, and `AGENTS.md` grew by 108 bytes for one line pointing to `docs/api.md` (11 KB, roughly 3 k tokens when read whole).
+
 ## 5. Prove savings against other engines
 
 Compare Keel, Defold, Phaser and Godot on the same tasks: create a project, add movement, animate a character, add enemies, implement collision, display health and score, add game over, fix a seeded bug, adapt the UI to mobile and verify a web build.

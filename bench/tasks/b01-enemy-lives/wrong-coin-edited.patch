@@ -130,47 +130,33 @@ index 2c355e9..9d2af8d 100644
      }
  }
 diff --git a/src/view.rs b/src/view.rs
-index 68ce702..5464bfe 100644
+index b836d54..48274de 100644
 --- a/src/view.rs
 +++ b/src/view.rs
 @@ -3,7 +3,7 @@
  
- use keel_app::{Camera2d, Color, Context, Frame, Game, KeyCode, SpriteBatch, wgpu};
+ use keel_app::{Color, Context, Draw, Frame, Game, KeyCode};
  
 -use crate::sim::{COIN_SIZE, FIELD, PLAYER_SIZE, World};
 +use crate::sim::{COIN_SIZE, ENEMY_SIZE, FIELD, PLAYER_SIZE, World};
  
- pub struct View {
-     batch: SpriteBatch,
-@@ -37,8 +37,9 @@ impl Game for View {
-         let world = frame.sim;
-         // Between the last two ticks, for smooth motion at any frame rate.
-         let t = frame.alpha as f32;
--        let player = [0, 1]
--            .map(|axis| world.previous[axis] + (world.player[axis] - world.previous[axis]) * t);
-+        let lerp = |from: [f32; 2], to: [f32; 2]| [0, 1].map(|i| from[i] + (to[i] - from[i]) * t);
-+        let player = lerp(world.previous, world.player);
-+        let enemy = lerp(world.enemy_previous, world.enemy);
+ pub struct View;
  
-         let batch = &mut self.batch;
-         batch.clear();
-@@ -49,6 +50,19 @@ impl Game for View {
-             [COIN_SIZE; 2],
-             Color::from_srgb8(242, 201, 76, 255),
+@@ -46,10 +46,16 @@ impl Game for View {
+             [PLAYER_SIZE; 2],
+             Color::from_srgb8(94, 196, 255, 255),
          );
-+        batch.rect(
++        let enemy = frame.lerp(world.enemy_previous, world.enemy);
++        d.rect(
 +            centered(enemy, ENEMY_SIZE),
 +            [ENEMY_SIZE; 2],
 +            Color::from_srgb8(230, 72, 72, 255),
 +        );
-+        // One small square per remaining life, top left.
-+        for life in 0..world.lives {
-+            batch.rect(
-+                [4.0 + life as f32 * 8.0, 4.0],
-+                [6.0, 6.0],
-+                Color::from_srgb8(230, 72, 72, 255),
-+            );
-+        }
-         batch.rect(
-             centered(player, PLAYER_SIZE),
-             [PLAYER_SIZE; 2],
+         // Text takes anything printable; 8 units tall.
+         d.text(
+             [4.0, 4.0],
+-            format_args!("SCORE {}", world.score),
++            format_args!("SCORE {}  LIVES {}", world.score, world.lives),
+             8.0,
+             Color::WHITE,
+         );

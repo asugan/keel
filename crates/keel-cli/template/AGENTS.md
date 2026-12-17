@@ -14,7 +14,7 @@ keel verify
 ## Files
 
 - `src/sim.rs`: state and rules, a `Simulation`. Fixed ticks, named `ACTIONS` and `SETTINGS`.
-- `src/view.rs`: drawing, a `Game`. Reads the simulation each frame and maps keys to actions.
+- `src/view.rs`: drawing, a `Game`. Reads the simulation each frame, draws it with `Draw` and maps keys to actions.
 - `scenarios/*.scenario`: input at exact ticks plus expectations on state fields.
 
 ## Run
@@ -33,4 +33,4 @@ keel web run --bin {{name}} --screenshot target/web.png    # headless Chrome
 - Register every field later ticks depend on in `inspect`. Check behaviour by asserting on fields, not with prints.
 - Give each new behaviour a scenario, or a `Session` test in `src/sim.rs`, and add new scenario files to `keel.verify`. Scenario format: `keel-scenario 1`, optional `seed N` and `ticks N`, input lines `TICK +action -action`, and `expect TICKS FIELD OP VALUE [within T]` checked after that many ticks (`expect 76 score = 1`, `expect 0..=end player.y >= 0`).
 - Failures print `error[CODE]: file:line: message`. A failing expectation names the first failing tick. Use `--compare OTHER.scenario` to find where two runs first differ.
-- Keel itself is at `{{keel}}`. Its error codes are listed in `docs/diagnostics.md`.
+- The API (drawing, text, cameras, sprites, animation, tests) is in `{{keel}}/docs/api.md`; read it instead of Keel's source. Error codes: `{{keel}}/docs/diagnostics.md`.

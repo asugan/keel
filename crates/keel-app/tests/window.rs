@@ -1,9 +1,10 @@
-//! Opens a real window, renders a few frames and checks the screenshot.
+//! Opens a real window, renders a few frames and checks the screenshot:
+//! `Game::draw` output with a custom pipeline (`Game::render`) on top.
 //!
 //! winit needs the main thread, so this test runs without the libtest
 //! harness (`harness = false`). Skips when there is no display.
 
-use keel_app::{Color, Config, Context, Frame, Game, wgpu};
+use keel_app::{Color, Config, Context, Draw, Frame, Game, wgpu};
 use keel_render::Image;
 use keel_render::debug::TrianglePipeline;
 
@@ -14,14 +15,23 @@ struct Triangle {
 impl Game for Triangle {
     type Sim = ();
 
-    fn new(ctx: &Context<'_>, _: &()) -> Self {
+    fn new(ctx: &mut Context<'_>, _: &()) -> Self {
         Self {
-            pipeline: TrianglePipeline::new(ctx.gpu, ctx.surface_format),
+            pipeline: TrianglePipeline::new(ctx.gpu(), ctx.surface_format()),
         }
     }
 
-    fn clear_color(&self, _: &Frame<'_, ()>) -> Color {
-        Color::from_srgb8(10, 20, 30, 255)
+    fn draw(&mut self, d: &mut Draw<'_>, _: &Frame<'_, ()>) {
+        d.clear(Color::from_srgb8(10, 20, 30, 255));
+        d.rect([10.0, 10.0], [10.0, 10.0], Color::rgb(1.0, 0.0, 0.0));
+        // Under the triangle, which `render` draws on top.
+        let (min, max) = d.visible();
+        let centre = [(min[0] + max[0]) / 2.0, (min[1] + max[1]) / 2.0];
+        d.rect(
+            [centre[0] - 4.0, centre[1] - 4.0],
+            [8.0, 16.0],
+            Color::rgb(0.0, 1.0, 0.0),
+        );
     }
 
     fn render(&mut self, pass: &mut wgpu::RenderPass<'_>) {
@@ -72,6 +82,7 @@ fn main() {
     for (x, y) in [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)] {
         assert_eq!(image.pixel(x, y), [10, 20, 30, 255], "corner ({x}, {y})");
     }
+    assert_eq!(image.pixel(15, 15), [255, 0, 0, 255], "drawn rectangle");
     // The centroid of the triangle is an even mix of red, green and blue.
     let [r, g, b, _] = image.pixel(w / 2, h * 7 / 12);
     for c in [r, g, b] {

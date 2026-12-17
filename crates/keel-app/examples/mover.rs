@@ -18,8 +18,7 @@
 //! tick, so different seeds give different runs and equal seeds equal ones.
 
 use keel_app::{
-    Camera2d, Color, Config, Context, Frame, Game, Inspector, KeyCode, Setup, Simulation,
-    SpriteBatch, Tick, wgpu,
+    Color, Config, Context, Draw, Frame, Game, Inspector, KeyCode, Setup, Simulation, Tick,
 };
 
 const WORLD: [f32; 2] = [320.0, 180.0];
@@ -73,9 +72,7 @@ impl Simulation for Mover {
     }
 }
 
-struct View {
-    batch: SpriteBatch,
-}
+struct View;
 
 impl Game for View {
     type Sim = Mover;
@@ -91,43 +88,21 @@ impl Game for View {
         (KeyCode::KeyS, "down"),
     ];
 
-    fn new(ctx: &Context<'_>, _: &Mover) -> Self {
-        Self {
-            batch: SpriteBatch::new(ctx.gpu, ctx.surface_format),
-        }
+    fn new(_: &mut Context<'_>, _: &Mover) -> Self {
+        View
     }
 
-    fn clear_color(&self, _: &Frame<'_, Mover>) -> Color {
-        Color::from_srgb8(24, 26, 34, 255)
-    }
-
-    fn prepare(&mut self, ctx: &Context<'_>, frame: &Frame<'_, Mover>) {
+    fn draw(&mut self, d: &mut Draw<'_>, frame: &Frame<'_, Mover>) {
         let mover = frame.sim;
-        let t = frame.alpha as f32;
-        let at = |axis: usize| {
-            mover.previous[axis] + (mover.position[axis] - mover.previous[axis]) * t - SIZE / 2.0
-        };
-        let batch = &mut self.batch;
-        batch.clear();
-        batch.rect([0.0, 0.0], WORLD, Color::from_srgb8(40, 44, 58, 255));
-        batch.rect(
-            [at(0), at(1)],
+        d.clear(Color::from_srgb8(24, 26, 34, 255));
+        d.fit(WORLD);
+        d.rect([0.0, 0.0], WORLD, Color::from_srgb8(40, 44, 58, 255));
+        let at = frame.lerp(mover.previous, mover.position);
+        d.rect(
+            [at[0] - SIZE / 2.0, at[1] - SIZE / 2.0],
             [SIZE, SIZE],
             Color::from_srgb8(242, 201, 76, 255),
         );
-
-        // Fit the world to the window, letterboxed.
-        let (w, h) = ctx.size;
-        let scale = (w as f32 / WORLD[0]).min(h as f32 / WORLD[1]);
-        let camera = Camera2d::new(
-            [WORLD[0] / 2.0, WORLD[1] / 2.0],
-            [w as f32 / scale, h as f32 / scale],
-        );
-        batch.prepare(ctx.gpu, &camera);
-    }
-
-    fn render(&mut self, pass: &mut wgpu::RenderPass<'_>) {
-        self.batch.draw(pass);
     }
 }
 

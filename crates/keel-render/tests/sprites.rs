@@ -108,7 +108,7 @@ fn uv_rect_selects_a_frame_and_flip_mirrors_it() {
     batch.push(
         &Sprite::new(tex, [0.0, 1.0], [2.0, 1.0])
             .with_uv(uv)
-            .flip_x(),
+            .flip_x(true),
     );
     let image = render(&mut batch, 2, 2, Color::BLACK, None);
     assert_pixels(&image, |x, y| match (x, y) {
