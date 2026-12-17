@@ -9,9 +9,9 @@
 //! | --- | --- | ---: |
 //! | `E1xx` | command-line usage | 2 |
 //! | `E2xx` | game definition: actions, settings, the build | 3 |
-//! | `E3xx` | input files: replays, scenarios, state field names, `keel.verify` | 3 |
-//! | `E4xx` | a check failed: an expectation, a checkpoint, a panic | 1 |
-//! | `E5xx` | environment: display, GPU, time, files, tools, browser | 4 |
+//! | `E3xx` | input files: replays, scenarios, state field names, `keel.verify`, bench tasks | 3 |
+//! | `E4xx` | a check failed: an expectation, a checkpoint, a panic, acceptance | 1 |
+//! | `E5xx` | environment: display, GPU, time, files, tools, browser, agent | 4 |
 //!
 //! `docs/diagnostics.md` lists every code with what to do about it.
 
@@ -64,6 +64,10 @@ impl Code {
     pub const UNKNOWN_FIELD: Code = Code(307);
     /// A `keel.verify` file that is missing or does not parse.
     pub const BAD_VERIFY: Code = Code(308);
+    /// A `keel bench` task that is incomplete or whose setup does not apply.
+    pub const BAD_TASK: Code = Code(309);
+    /// An agent session log that cannot be read as a trace.
+    pub const BAD_SESSION: Code = Code(310);
 
     /// A replay or scenario checkpoint did not match: the run diverged.
     pub const DIVERGED: Code = Code(401);
@@ -73,6 +77,8 @@ impl Code {
     pub const PANICKED: Code = Code(403);
     /// A `keel verify` check exited unsuccessfully without a Keel report.
     pub const CHECK_FAILED: Code = Code(404);
+    /// An agent's result failed a `keel bench` task's acceptance checks.
+    pub const REJECTED: Code = Code(405);
 
     /// No display, or the event loop could not start.
     pub const NO_DISPLAY: Code = Code(501);
@@ -90,6 +96,8 @@ impl Code {
     pub const MISSING_TOOL: Code = Code(507);
     /// The browser or the page failed.
     pub const BROWSER_FAILED: Code = Code(508);
+    /// The agent `keel bench` ran failed or left no session log.
+    pub const AGENT_FAILED: Code = Code(509);
 
     /// Every code, in order.
     pub const ALL: &'static [Code] = &[
@@ -113,10 +121,13 @@ impl Code {
         Self::CHECK_AFTER_END,
         Self::UNKNOWN_FIELD,
         Self::BAD_VERIFY,
+        Self::BAD_TASK,
+        Self::BAD_SESSION,
         Self::DIVERGED,
         Self::EXPECT_FAILED,
         Self::PANICKED,
         Self::CHECK_FAILED,
+        Self::REJECTED,
         Self::NO_DISPLAY,
         Self::WINDOW_FAILED,
         Self::NO_ADAPTER,
@@ -125,6 +136,7 @@ impl Code {
         Self::WRITE_FAILED,
         Self::MISSING_TOOL,
         Self::BROWSER_FAILED,
+        Self::AGENT_FAILED,
     ];
 
     /// The number, e.g. 402 for `E402`.

@@ -5,6 +5,7 @@
 //! keel web serve target/keel-web/sprites      # dev server
 //! keel web run --example sprites --frames 120 --screenshot target/keel/web.png
 //! keel verify                                 # the checks in keel.verify
+//! keel bench run bench/tasks/mover-dt          # an agent on a task, traced
 //! ```
 //!
 //! Every command prints one JSON line on stdout; progress and browser logs go
@@ -12,9 +13,11 @@
 //! with the code's status (see `keel_core::Code::exit_status`).
 
 mod args;
+mod bench;
 mod build;
 mod run;
 mod serve;
+mod trace;
 mod verify;
 
 use std::process::ExitCode;
@@ -40,6 +43,7 @@ impl<T, E: std::fmt::Display> Coded<T> for Result<T, E> {
 const USAGE: &str = "\
 Usage: keel web <build|serve|run> [options]
        keel verify [NAME...] [options]
+       keel bench <run|trace> [options]
 
 keel verify       Run the project's required checks, listed in keel.verify
   NAME...               run only these checks
@@ -52,6 +56,25 @@ keel verify       Run the project's required checks, listed in keel.verify
   line: NAME: [KEY=VALUE ...] PROGRAM ARGS..., run in order from the file's
   directory without a shell ('quotes' group words). Output goes to
   target/keel/verify/NAME.log; a failure reports its log lines that matter.
+
+keel bench run TASK   Give an agent (pi) a task in a fresh copy of the
+                      project, check its result, write trace.json
+  --model PATTERN       the agent's model (pi --model)
+  --thinking LEVEL      the agent's thinking level
+  --env KEY=VALUE       environment for the agent and the checks (repeatable)
+  --timeout SECS        limit for the agent (default 1800)
+  --work DIR            the copy (default: $TMPDIR/keel-bench/TASK; its
+                        target/ is kept between runs)
+  --out DIR             run directory (default target/keel/bench/TASK/TIME)
+  --agent PROGRAM       the pi executable (default pi)
+  -v, --verbose         say what runs (keel: lines)
+  A task directory holds prompt.md, accept.verify (hidden acceptance checks,
+  run from the copy's root afterwards), optionally setup.patch (applied
+  before the agent starts) and accept/ (files the checks need). The agent
+  runs without a display, extensions, skills or MCP; see bench/README.md.
+
+keel bench trace SESSION.jsonl   What a pi session cost: tokens, time, tools
+  --out PATH            write the whole trace (every call) here
 
 keel web build    Build a game for the browser into target/keel-web/<name>/
   --example NAME        build this example (or --bin NAME)
@@ -109,7 +132,18 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         ["verify", rest @ ..] => args::VerifyArgs::parse(rest).and_then(|a| verify::command(&a)),
-        [] | ["-h" | "--help" | "help", ..] | ["web"] | ["web", "-h" | "--help"] => {
+        ["bench", "run" | "trace", "-h" | "--help", ..] => {
+            println!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        ["bench", "run", rest @ ..] => args::BenchRunArgs::parse(rest).and_then(|a| bench::run(&a)),
+        ["bench", "trace", rest @ ..] => {
+            args::BenchTraceArgs::parse(rest).and_then(|a| bench::trace(&a))
+        }
+        []
+        | ["-h" | "--help" | "help", ..]
+        | ["web" | "bench"]
+        | ["web" | "bench", "-h" | "--help", ..] => {
             println!("{USAGE}");
             return ExitCode::SUCCESS;
         }
@@ -119,14 +153,17 @@ fn main() -> ExitCode {
                     keel_core::diag::suggest(command, ["build", "serve", "run"])
                         .map_or_else(String::new, |s| format!("; did you mean \"web {s}\"?"))
                 }
-                [command, ..] => keel_core::diag::suggest(command, ["web", "verify"])
+                ["bench", command, ..] => keel_core::diag::suggest(command, ["run", "trace"])
+                    .map_or_else(String::new, |s| format!("; did you mean \"bench {s}\"?")),
+                [command, ..] => keel_core::diag::suggest(command, ["web", "verify", "bench"])
                     .map_or_else(String::new, |s| format!("; did you mean \"{s}\"?")),
                 _ => String::new(),
             };
             Err(Diagnostic::new(
                 Code::UNKNOWN_OPTION,
                 format!(
-                    "unknown command: keel {}{hint} (expected keel web build|serve|run or keel verify)",
+                    "unknown command: keel {}{hint} (expected keel web build|serve|run, keel verify \
+                     or keel bench run|trace)",
                     args.join(" ")
                 ),
             ))

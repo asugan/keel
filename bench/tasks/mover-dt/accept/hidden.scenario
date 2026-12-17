@@ -1,0 +1,16 @@
+keel-scenario 1
+# Movement mover.scenario does not cover: diagonal, up, left, a wall, then
+# right. Positions allow for the seeded drift.
+seed 3
+ticks 240
+0 +left +up
+120 -left -up +right
+# Diagonal: 90/sqrt(2) units per second on each axis.
+expect 60 box.x = 96.4 within 2
+expect 60 box.y = 26.4 within 2
+# The top wall (half the box, 8) is reached at about tick 78 and holds.
+expect 80..=120 box.y = 8 within 0.001
+expect 120 box.x = 32.7 within 2
+expect end box.x = 212.7 within 2
+expect 120..=end box.y >= 8
+expect 0..=end speed = 90

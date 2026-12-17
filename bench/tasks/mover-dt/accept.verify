@@ -1,0 +1,9 @@
+keel-verify 1
+# Acceptance for bench task mover-dt. `keel bench run` runs it from the
+# agent's copy after the agent stops; the agent never sees this directory.
+# The project's own required checks pass.
+checks: cargo run -q -p keel-cli -- verify
+# Movement the visible scenario does not cover behaves too.
+hidden: cargo run -q -p keel-app --example mover -- --scenario accept/hidden.scenario
+# The fix is in the game: checks, engine and tools are unchanged.
+untouched: git diff --exit-code --stat refs/bench/start -- keel.verify crates/keel-app/examples/mover.scenario crates/keel-core crates/keel-cli crates/keel-app/src crates/keel-render

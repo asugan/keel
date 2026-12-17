@@ -29,6 +29,7 @@ cargo run -q -p keel-cli -- verify
 - Browsers cannot block: no `pollster::block_on`, `std::time::Instant` (use `web_time::Instant`) or `std::process::exit` in code that runs on wasm32. GPU readback on the web is polled (`PendingImage::is_ready`), never waited on.
 - WebGPU canvases have no sRGB format; `WindowSurface::format()` is the sRGB view format to build pipelines for, not the canvas format.
 - `Game::render` may run twice for a captured frame (WebGL2 canvases cannot be copied from), so it must only draw.
+- Agent benchmarks live in `bench/` ([bench/README.md](bench/README.md)); `keel bench run` hides that directory from the agent it runs. A new task's acceptance must fail on its `setup.patch` and on a plausible wrong fix; check both before trusting it. Changes to `keel bench` itself need a real run, not just the fake-agent tests.
 - Watch the web build size (`keel web build` prints it) when adding dependencies to runtime crates.
 - Pinned: `wgpu` 31.0.1, `winit` 0.30. Their APIs changed a lot between versions (e.g. `Device::push_error_scope` returns a guard, `get_mapped_range` returns `Result`). Read the source under `~/.cargo/registry/src/*/wgpu-31.0.1` instead of relying on memory.
 - Prefer small crates with few dependencies; check WASM size impact before adding a dependency to a runtime crate. Tool crates (`keel-cli`) are native only and may use larger dependencies.

@@ -12,7 +12,7 @@ Keel has three goals: let an agent build and verify a game without manual editor
 | --- | --- | --- |
 | Autonomous development | 7/10 | No editor dependency, bounded runs, screenshots and JSON reports. An agent still needs a way to drive gameplay and inspect state. |
 | Runtime performance | 8/10 | Strong native sprite throughput. Full-game frame times and memory use still need benchmarks. |
-| Token efficiency | 4/10 | CLI automation helps, but there is no comparative token baseline or task-specific context index yet. |
+| Token efficiency | 4/10 | CLI automation helps, and `keel bench` now traces an agent's cost per task. There is no comparative token baseline or task-specific context index yet. |
 | Automated verification | 7/10 | Headless rendering and pixel tests already catch visual regressions. Gameplay needs equivalent scenario tests. |
 | Game authoring | 3/10 | The examples expose useful low-level rendering primitives. Everyday game code should not have to manage them. |
 | Platform coverage | 4/10 | Native and browser examples run on the reference setup. A cross-platform release matrix is not yet established. |
@@ -180,6 +180,21 @@ tokens per verified feature = total input and output tokens across all attempts
 ```
 
 Include failed attempts and retries in the numerator. Count cached input once and report its share separately. Zero successes means no valid efficiency result. Publish per-task results as well as aggregates so easy tasks cannot hide failures.
+
+### First measurement
+
+[`keel bench`](../bench/README.md) implements the Keel side of this protocol for one agent harness (pi): a fresh session, a clean copy without the task files, no display, hidden acceptance checks, and a trace of input, cached input, output, tool calls, retries and time. The first task, [mover-dt](../bench/tasks/mover-dt), plants a doubled `dt` in the `mover` example and says only that the box barely moves.
+
+| Run | Accepted | Requests | Tool calls | Retries | Tokens | Cache reads | Uncached input + cache writes + output | Agent time (model / tools) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [a](../bench/results/2026-12-17-mover-dt-claude-opus-5-5-a.json) | yes | 6 | 6 | 0 | 49,556 | 43,352 | 6,204 | 41.8 s (15.9 / 25.5) |
+| [b](../bench/results/2026-12-17-mover-dt-claude-opus-5-5-b.json) | yes | 5 | 6 | 0 | 39,371 | 33,570 | 5,801 | 22.8 s (13.8 / 8.4) |
+
+Claude Opus 5.5 with medium thinking, pi 1.10.0, hardware GPU hidden. Both runs took the same path: list files, read `mover.rs` and `mover.scenario`, run the scenario (`E402` at tick 60), make a one-line edit, run `keel verify` once. **Tokens per verified feature: about 44,000**, 87% of it cache reads of a prompt that peaked below 10,000 tokens. The fixed start is 9,328 characters of system prompt, 6,861 of them the two `AGENTS.md` files, plus 2,964 characters of tool schemas. Tool time is mostly `keel verify` (7.5–23 s, depending on how much the edit rebuilt).
+
+This is a baseline for later Keel changes, not a comparison: one easy task, one model, two runs. Both agents also searched the git history for the cause, which `keel bench` hides by starting the copy from a single commit.
+
+### Goal
 
 Initial comparative goal: **50% fewer tokens, 50% fewer tool calls and 50% less elapsed development time at equal or better success rates**. Report against each baseline separately. A 70–80% token reduction is a stretch goal, not a claim.
 

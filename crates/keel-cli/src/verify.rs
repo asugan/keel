@@ -519,7 +519,7 @@ fn copy(
 }
 
 /// The exit status, or `None` once `timeout` has passed.
-fn wait(child: &mut Child, timeout: Duration) -> std::io::Result<Option<ExitStatus>> {
+pub(crate) fn wait(child: &mut Child, timeout: Duration) -> std::io::Result<Option<ExitStatus>> {
     let deadline = Instant::now() + timeout;
     loop {
         if let Some(status) = child.try_wait()? {
@@ -646,7 +646,7 @@ fn strip_ansi(line: &str) -> String {
 }
 
 /// Stops a check and everything it started (cargo's test binaries, say).
-fn kill_tree(child: &mut Child) {
+pub(crate) fn kill_tree(child: &mut Child) {
     #[cfg(unix)]
     {
         let mut pids = vec![child.id()];

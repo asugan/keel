@@ -1,0 +1,209 @@
+{
+  "accept": {
+    "error": null,
+    "error_code": null,
+    "failed": [],
+    "file": "accept.verify",
+    "ms": 9904.2,
+    "passed": [
+      "checks",
+      "hidden",
+      "untouched"
+    ],
+    "schema": 1,
+    "skipped": []
+  },
+  "accepted": true,
+  "agent": "pi",
+  "agent_command": [
+    "pi",
+    "-p",
+    "--no-extensions",
+    "--no-skills",
+    "--no-prompt-templates",
+    "--no-themes",
+    "--no-mcp",
+    "--session-dir",
+    "/home/asugan/Projects/keel/target/keel/bench/mover-dt/run3/session",
+    "--model",
+    "cliproxy-claude/claude-opus-5-5",
+    "--thinking",
+    "medium"
+  ],
+  "agent_exit": 0,
+  "answer": "Fixed. In `crates/keel-app/examples/mover.rs`, `Mover::step` multiplied the speed by `dt` twice:\n\n```rust\n// before\nlet p = self.position[axis] + (dir[axis] * self.speed * dt + drift) * dt;\n// after\nlet p = self.position[axis] + (dir[axis] * self.speed + drift) * dt;\n```\n\nAt 60 ticks per second, that extra `dt` made the box move about 0.025 units per tick instead of 1.5, so it ran 60× slower than its 90 units/second. Before the fix, the `mover` scenario failed: after holding right for one second, `box.x` was 161.7 when it should have been above 240. The seeded drift is unchanged, since it was only multiplied by `dt` once.\n\n`keel verify` now passes every check, including the `mover` scenario.",
+  "base": "6933d80",
+  "before": {
+    "passed": false,
+    "report": {
+      "error": "keel.verify:10: check \"scenario\": crates/keel-app/examples/mover.scenario:10: expected box.x > 240 at tick 60, got 161.74237 (2 more failed expectations)",
+      "error_code": "E402",
+      "failed": [
+        {
+          "check": "scenario",
+          "error": "crates/keel-app/examples/mover.scenario:10: expected box.x > 240 at tick 60, got 161.74237 (2 more failed expectations)",
+          "error_code": "E402",
+          "excerpt": [],
+          "line": 10,
+          "log": "target/keel/verify/scenario.log",
+          "ms": 5611.2
+        }
+      ],
+      "file": "keel.verify",
+      "ms": 33163.0,
+      "passed": [
+        "fmt",
+        "clippy",
+        "test",
+        "wasm-render",
+        "wasm-app"
+      ],
+      "schema": 1,
+      "skipped": []
+    }
+  },
+  "calls": [
+    {
+      "check": null,
+      "error": false,
+      "failed": null,
+      "input": "cd /tmp/keel-bench/mover-dt; git status --short; ls; find . -path ./target -prune -o -name '*mover*' -print; cat keel.verify",
+      "ms": 363,
+      "result_chars": 911,
+      "tool": "bash"
+    },
+    {
+      "check": null,
+      "error": false,
+      "failed": null,
+      "input": "crates/keel-app/examples/mover.rs",
+      "ms": 6,
+      "result_chars": 4519,
+      "tool": "read"
+    },
+    {
+      "check": null,
+      "error": false,
+      "failed": null,
+      "input": "crates/keel-app/examples/mover.scenario",
+      "ms": 5,
+      "result_chars": 418,
+      "tool": "read"
+    },
+    {
+      "check": "run",
+      "error": false,
+      "failed": true,
+      "input": "cd /tmp/keel-bench/mover-dt; git log --oneline -3 -- crates/keel-app/examples/mover.rs; cargo run -q -p keel-app --example mover -- --scenario crates/keel-app/examples/mover.scenario 2>&1 | tail -5",
+      "ms": 530,
+      "result_chars": 857,
+      "tool": "bash"
+    },
+    {
+      "check": null,
+      "error": false,
+      "failed": null,
+      "input": "crates/keel-app/examples/mover.rs",
+      "ms": 9,
+      "result_chars": 70,
+      "tool": "edit"
+    },
+    {
+      "check": "verify",
+      "error": false,
+      "failed": false,
+      "input": "cd /tmp/keel-bench/mover-dt; cargo fmt --all && cargo run -q -p keel-cli -- verify 2>&1 | tail -5",
+      "ms": 7507,
+      "result_chars": 171,
+      "tool": "bash"
+    }
+  ],
+  "changes": [
+    {
+      "added": 1,
+      "path": "crates/keel-app/examples/mover.rs",
+      "removed": 1
+    }
+  ],
+  "checks": {
+    "run": {
+      "failed": 1,
+      "runs": 1
+    },
+    "verify": {
+      "failed": 0,
+      "runs": 1
+    }
+  },
+  "compactions": 0,
+  "context": {
+    "injected_chars": 0,
+    "sections": {
+      "cwd": 37,
+      "docs": 1326,
+      "model": 115,
+      "preamble": 126,
+      "project_context": 6861,
+      "rules": 589,
+      "tools": 274
+    },
+    "system_chars": 9328,
+    "tool_schema_chars": 2964,
+    "tools": [
+      "bash",
+      "edit",
+      "read",
+      "write"
+    ]
+  },
+  "cwd": "/tmp/keel-bench/mover-dt",
+  "dirty": true,
+  "elapsed_ms": 22285,
+  "env": [
+    "VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json",
+    "WGPU_BACKEND=vulkan"
+  ],
+  "files": {
+    "edited": [
+      "crates/keel-app/examples/mover.rs"
+    ],
+    "read": [
+      "crates/keel-app/examples/mover.rs",
+      "crates/keel-app/examples/mover.scenario"
+    ]
+  },
+  "files_copied": 80,
+  "model": "cliproxy-claude/claude-opus-5-5",
+  "model_ms": 13847,
+  "prompt": "In the mover example the box barely moves when I hold an arrow key. Find the cause and fix it.",
+  "requests": 5,
+  "result_chars": 6946,
+  "retries": 0,
+  "session": "01a2838d-f6a2-742d-aac5-37a5d252e7ee",
+  "stops": {
+    "stop": 1,
+    "toolUse": 4
+  },
+  "task": "mover-dt",
+  "thinking": "medium",
+  "tokens": {
+    "cache_read": 33570,
+    "cache_write": 4403,
+    "input": 10,
+    "output": 1388,
+    "peak_context": 9604,
+    "total": 39371
+  },
+  "tool_calls": 6,
+  "tool_errors": 0,
+  "tool_ms": 8420,
+  "tools": {
+    "bash": 3,
+    "edit": 1,
+    "read": 2
+  },
+  "user_messages": 1,
+  "wall_ms": 22789.6,
+  "warm_ms": 33164.4,
+  "work": "/tmp/keel-bench/mover-dt"
+}

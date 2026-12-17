@@ -30,6 +30,17 @@ const RUN_OPTIONS: &[&str] = &[
 
 const VERIFY_OPTIONS: &[&str] = &["--file", "--list", "--fail-fast", "--timeout", "--verbose"];
 
+const BENCH_RUN_OPTIONS: &[&str] = &[
+    "--agent",
+    "--model",
+    "--thinking",
+    "--env",
+    "--timeout",
+    "--work",
+    "--out",
+    "--verbose",
+];
+
 /// `unknown option "--x"`, with the closest of `options`.
 fn unknown<'a>(arg: &str, options: impl IntoIterator<Item = &'a str>) -> Diagnostic {
     let hint = keel_core::diag::suggest(arg, options)
@@ -96,6 +107,109 @@ pub struct VerifyArgs {
     /// Per-check limit, overriding the file's `timeout`.
     pub timeout: Option<Duration>,
     pub verbose: bool,
+}
+
+/// `keel bench run TASK`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BenchRunArgs {
+    pub task: PathBuf,
+    /// The agent program; only pi's command line is supported.
+    pub agent: String,
+    pub model: Option<String>,
+    pub thinking: Option<String>,
+    /// Extra environment for the warm-up, the agent and the acceptance checks.
+    pub env: Vec<(String, String)>,
+    /// Limit for the agent.
+    pub timeout: Duration,
+    pub work: Option<PathBuf>,
+    pub out: Option<PathBuf>,
+    pub verbose: bool,
+}
+
+impl BenchRunArgs {
+    pub fn parse(args: &[&str]) -> Result<Self, Diagnostic> {
+        let mut task = None;
+        let mut bench = Self {
+            task: PathBuf::new(),
+            agent: "pi".into(),
+            model: None,
+            thinking: None,
+            env: Vec::new(),
+            timeout: crate::bench::DEFAULT_TIMEOUT,
+            work: None,
+            out: None,
+            verbose: false,
+        };
+        let mut rest = args.iter().copied();
+        while let Some(arg) = rest.next() {
+            let mut value = || {
+                rest.next()
+                    .ok_or_else(|| bad(format!("{arg} needs a value")))
+            };
+            match arg {
+                "--agent" => bench.agent = value()?.into(),
+                "--model" => bench.model = Some(value()?.into()),
+                "--thinking" => bench.thinking = Some(value()?.into()),
+                "--env" => {
+                    let v = value()?;
+                    let (key, val) = v
+                        .split_once('=')
+                        .filter(|(k, _)| !k.is_empty())
+                        .ok_or_else(|| bad(format!("--env: expected KEY=VALUE, got {v:?}")))?;
+                    bench.env.push((key.into(), val.into()));
+                }
+                "--timeout" => {
+                    let v = value()?;
+                    bench.timeout = crate::verify::parse_secs(v)
+                        .map_err(|err| bad(format!("--timeout: {err}")))?;
+                }
+                "--work" => bench.work = Some(value()?.into()),
+                "--out" => bench.out = Some(value()?.into()),
+                "-v" | "--verbose" => bench.verbose = true,
+                _ if arg.starts_with('-') => {
+                    return Err(unknown(arg, BENCH_RUN_OPTIONS.iter().copied()));
+                }
+                path if task.is_none() => task = Some(PathBuf::from(path)),
+                extra => return Err(bad(format!("one task at a time; unexpected {extra:?}"))),
+            }
+        }
+        bench.task = task.ok_or_else(|| {
+            bad("keel bench run needs a task directory, e.g. bench/tasks/mover-dt")
+        })?;
+        Ok(bench)
+    }
+}
+
+/// `keel bench trace SESSION`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BenchTraceArgs {
+    pub session: PathBuf,
+    /// Where to write the whole trace.
+    pub out: Option<PathBuf>,
+}
+
+impl BenchTraceArgs {
+    pub fn parse(args: &[&str]) -> Result<Self, Diagnostic> {
+        let (mut session, mut out) = (None, None);
+        let mut rest = args.iter().copied();
+        while let Some(arg) = rest.next() {
+            match arg {
+                "--out" => {
+                    out = Some(PathBuf::from(
+                        rest.next().ok_or_else(|| bad("--out needs a value"))?,
+                    ));
+                }
+                _ if arg.starts_with('-') => return Err(unknown(arg, ["--out"])),
+                path if session.is_none() => session = Some(PathBuf::from(path)),
+                extra => return Err(bad(format!("one session at a time; unexpected {extra:?}"))),
+            }
+        }
+        Ok(Self {
+            session: session
+                .ok_or_else(|| bad("keel bench trace needs a session file (.jsonl)"))?,
+            out,
+        })
+    }
 }
 
 impl VerifyArgs {

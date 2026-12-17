@@ -81,6 +81,8 @@ Codes never change meaning. Messages may be reworded; match on the code, not the
 | E306 | `CHECK_AFTER_END` | A replay checkpoint after the replay's end. |
 | E307 | `UNKNOWN_FIELD` | A `--fields` name that matches no registered field or group. |
 | E308 | `BAD_VERIFY` | `keel verify` found no `keel.verify` in the current directory or its parents, or the file does not parse. The line is named. |
+| E309 | `BAD_TASK` | A `keel bench` task directory without `prompt.md` or `accept.verify`, with an `accept.verify` that does not parse, or whose `setup.patch` does not apply. |
+| E310 | `BAD_SESSION` | An agent session log that `keel bench` cannot read as a trace: not JSON lines, no session header, or no session file at all. |
 
 ### E4xx — a check failed (exit 1)
 
@@ -90,6 +92,7 @@ Codes never change meaning. Messages may be reworded; match on the code, not the
 | E402 | `EXPECT_FAILED` | A scenario expectation did not hold, or the run ended before it was checked. The earliest failure is named; the report lists all of them. |
 | E403 | `PANICKED` | The simulation panicked. The message names the tick and the source location. A headless run with `--record` writes a replay that ends with that tick and reproduces the panic. |
 | E404 | `CHECK_FAILED` | A `keel verify` check exited unsuccessfully without a Keel report of its own (a failed `cargo test`, say). The report's `excerpt` holds the log lines that explain it; the whole output is in `log`. A check that prints a Keel report fails with that report's code instead. |
+| E405 | `REJECTED` | `keel bench run`: the agent finished, but its result failed the task's acceptance checks. The trace is still written; `failed` names the checks. |
 
 ### E5xx — environment (exit 4)
 
@@ -103,3 +106,4 @@ Codes never change meaning. Messages may be reworded; match on the code, not the
 | E506 | `WRITE_FAILED` | A replay, screenshot or build output could not be written. |
 | E507 | `MISSING_TOOL` | A required tool is missing or the wrong version: cargo, the wasm32 target, wasm-bindgen, Chrome, or the program a `keel verify` check runs. The message says how to install it. |
 | E508 | `BROWSER_FAILED` | The browser exited early, the page sent a bad report, or the local server could not start. |
+| E509 | `AGENT_FAILED` | `keel bench run`: the agent could not start, exited unsuccessfully or left no session log (no model access, say). Its output is in `agent.err` in the run directory. |

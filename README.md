@@ -23,7 +23,7 @@ Keel is designed for agents that **build games**, not for running a language mod
 | Fewer tokens | Return a short answer first. Make detailed logs and images available when the agent needs them. Count retries and failed attempts, too. |
 | Fast games | Keep the simulation independent of the GPU, batch sprites and measure frame times and web download sizes. |
 
-**Early development.** Keel starts with 2D rendering. The runtime, native and browser examples, offscreen rendering and capture tools work today. So do headless simulation ticks, tick-indexed input, plain-text input replays, named state fields, state checkpoints, scenario tests that report the first failing tick, stable error codes and a single `keel verify` command for a project's required checks. Next in [reproducible gameplay](docs/roadmap.md#phase-2--agent-driven-gameplay): measuring an agent's first full task. A high-level game API and MCP integration are not available yet.
+**Early development.** Keel starts with 2D rendering. The runtime, native and browser examples, offscreen rendering and capture tools work today. So do headless simulation ticks, tick-indexed input, plain-text input replays, named state fields, state checkpoints, scenario tests that report the first failing tick, stable error codes, a single `keel verify` command for a project's required checks and `keel bench`, which measures what a fresh agent spends on a task. Next on the [roadmap](docs/roadmap.md#phase-3--minimal-game-authoring-api): a minimal game authoring API. A high-level game API and MCP integration are not available yet.
 
 ## Quickstart
 
@@ -354,6 +354,18 @@ KEEL_SPRITES=100000 cargo run --release -p keel-app --example sprites -- --frame
 The unit we care about is **tokens per verified feature**. Divide the tokens spent across all attempts, including failures and retries, by the number of tasks that pass independent acceptance tests. Report success rate alongside cost. A shorter interaction that leaves a broken game is not a win.
 
 We haven't established comparative savings yet. The [benchmark plan](docs/agent-native-report.md#5-prove-savings-against-other-engines) describes how we'll compare equivalent tasks across Keel, Defold, Phaser and Godot.
+
+`keel bench run` measures one task: a fresh agent session works in a clean copy of the project without a display, then acceptance checks it never saw decide the result. The trace records the prompt, starting context, tokens, time, every tool call, retries and the outcome ([how it works](bench/README.md)).
+
+```sh
+cargo run -q -p keel-cli -- bench run bench/tasks/mover-dt --model cliproxy-claude/claude-opus-5-5
+```
+
+| Task | Runs accepted | Tool calls | Retries | Tokens (cache reads) | Peak context | Time |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [mover-dt](bench/tasks/mover-dt): fix "the box barely moves" | 2 / 2 | 6 | 0 | 39–50 k (85–88%) | ~9.7 k | 23–42 s |
+
+Claude Opus 5.5, medium thinking, through pi 1.10.0 with four tools, hardware GPU hidden. Two runs are an example, not a benchmark. [Traces](bench/results/).
 
 ## Contributing
 

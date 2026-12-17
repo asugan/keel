@@ -2,7 +2,7 @@
 
 [Strategy and measurement targets](agent-native-report.md) · [Current usage](../README.md)
 
-**Next milestone (Phase 2):** make one gameplay scenario reproducible without a window. Measure agent costs from the first scenario onward, not just after all tooling ships.
+**Next milestone (Phase 3):** a minimal game authoring API that a fresh agent can use from documentation alone. Keep measuring agent costs with [`keel bench`](../bench/README.md) as the tooling grows.
 
 Checked items describe capabilities present in the reviewed working tree. Unchecked items are proposed work or verification still to record. Phase numbers indicate dependencies, not release dates. Close a phase with reproducible evidence, not a demo that needs someone watching it.
 
@@ -18,7 +18,7 @@ Checked items describe capabilities present in the reviewed working tree. Unchec
 
 **Exit:** one example runs unattended on all three paths. Reports identify the actual backend and artifacts; visual checks tolerate normal GPU rounding. Use the [README commands](../README.md) as the starting point.
 
-## Phase 2 — Agent-driven gameplay
+## Phase 2 — Agent-driven gameplay (complete)
 
 Build the smallest complete loop first: **input → tick → inspect → assert → replay**.
 
@@ -29,9 +29,11 @@ Build the smallest complete loop first: **input → tick → inspect → assert 
 - [x] Add a scenario runner with timed actions, assertions and first-divergence reporting. `Scenario` in `keel-core`: a plain-text replay with optional seed, tick rate and length, plus `expect` lines checked at a tick or every tick of a range. Failures name the line, the first failing tick and the value. `Session::compare` steps two runs side by side and reports the first tick and the fields that differ. `--scenario` and `--compare` for every native game, headless. Not yet in browsers.
 - [x] Standardize short diagnostics, stable error codes, JSON, verbose logs and exit status. Preserve existing report compatibility. Every failure has a stable [code](diagnostics.md) (`E101`–`E508`) whose category sets the exit status: 1 check failed, 2 usage, 3 bad game or input file, 4 environment. Stderr gets one `error[E402]: path:line: message` line with a suggestion for likely typos; reports keep their fields and gain `"schema":1` and `"error_code"`. Simulation panics in headless runs are caught as `E403` with the tick, and `--record` then writes a replay that reproduces them. `--verbose` adds `keel:` notes and wgpu's warnings.
 - [x] Add a `keel verify` entry point for the project's required checks. A plain-text `keel.verify` (found upward from the current directory) lists `NAME: COMMAND` lines, run in order without a shell, each with a timeout that also stops the processes it started. Output goes to per-check logs; stdout gets one short JSON line: passed, failed and skipped checks. A failure carries its code and the log lines that explain it (compiler errors with locations, panics, failed tests, rustfmt diffs); a check that prints a Keel report keeps that report's code. New codes `E308` (bad `keel.verify`) and `E404` (a check failed). Keel's own required checks are in [keel.verify](../keel.verify).
-- [ ] Capture an initial agent trace: prompt, tool usage, tokens, elapsed time, retries and acceptance result.
+- [x] Capture an initial agent trace: prompt, tool usage, tokens, elapsed time, retries and acceptance result. [`keel bench run TASK`](../bench/README.md) gives a fresh pi session (no extensions, skills or MCP) a task in a clean copy of the project, without a display, then runs acceptance checks the agent never saw and writes `trace.json`: prompt, model, starting context, tokens, time, every tool call, checks and failures, retries, changed files and the result. `keel bench trace` reads any pi session. First task, [mover-dt](../bench/tasks/mover-dt): two runs, both [accepted](../bench/results/), 6 tool calls, no retries, 39–50 k tokens (85–88% cache reads), 23–42 s.
 
 **Exit:** replay the same movement scenario twice and compare checkpoints. Change one input and demonstrate a failing assertion at the expected tick. An agent can reproduce, fix and verify the failure without a GPU or human intervention.
+
+**Met:** `the_same_scenario_twice_gives_equal_checkpoints` and `a_changed_input_fails_at_the_expected_tick` in [scenario tests](../crates/keel-core/tests/scenario.rs). With the hardware GPU hidden (Vulkan limited to lavapipe) and no display, a fresh agent given only "the box barely moves when I hold an arrow key" ran the scenario (`E402` at tick 60), fixed the doubled `dt`, passed `keel verify` and the hidden acceptance checks in both [traced runs](../bench/results/).
 
 ## Phase 3 — Minimal game authoring API
 

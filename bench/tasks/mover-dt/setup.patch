@@ -1,0 +1,13 @@
+diff --git a/crates/keel-app/examples/mover.rs b/crates/keel-app/examples/mover.rs
+index 1289aab..a828e90 100644
+--- a/crates/keel-app/examples/mover.rs
++++ b/crates/keel-app/examples/mover.rs
+@@ -58,7 +58,7 @@ impl Simulation for Mover {
+         let half = SIZE / 2.0;
+         for axis in 0..2 {
+             let drift = tick.rng.range_f32(-2.0, 2.0);
+-            let p = self.position[axis] + (dir[axis] * self.speed + drift) * dt;
++            let p = self.position[axis] + (dir[axis] * self.speed * dt + drift) * dt;
+             self.position[axis] = p.clamp(half, WORLD[axis] - half);
+         }
+     }
