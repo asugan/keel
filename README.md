@@ -1,7 +1,7 @@
 <h1 align="center"><img src="docs/keel.svg" alt="Keel" width="100%"></h1>
 
-<p align="center"><strong>An agent-native 2D game engine in Rust.</strong><br>
-Built for autonomous development, low token use and fast execution on desktop and the web.</p>
+<p align="center"><strong>An agent-native game engine written in Rust.</strong><br>
+Built for autonomous game development, low token usage, and high runtime performance.</p>
 
 <p align="center">
   <a href="#quickstart">Quickstart</a> ·
@@ -23,7 +23,7 @@ Keel is designed for agents that **build games**, not for running a language mod
 | Fewer tokens | Return a short answer first. Make detailed logs and images available when the agent needs them. Count retries and failed attempts, too. |
 | Fast games | Keep the simulation independent of the GPU, batch sprites and measure frame times and web download sizes. |
 
-**Early development.** The runtime, native and browser examples, offscreen rendering and capture tools work today. Next is [reproducible gameplay](docs/roadmap.md#phase-2--agent-driven-gameplay): drive input by simulation tick, inspect state and replay failures. A high-level game API and MCP integration are not available yet.
+**Early development.** Keel starts with 2D rendering. The runtime, native and browser examples, offscreen rendering and capture tools work today. Next is [reproducible gameplay](docs/roadmap.md#phase-2--agent-driven-gameplay): drive input by simulation tick, inspect state and replay failures. A high-level game API and MCP integration are not available yet.
 
 ## Quickstart
 
