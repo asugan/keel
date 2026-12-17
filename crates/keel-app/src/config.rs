@@ -18,6 +18,18 @@ pub struct Config {
     /// Run exactly this many simulation ticks without a window or GPU,
     /// as fast as possible, and report (see [`crate::run_ticks`]).
     pub ticks: Option<u64>,
+    /// Play back a replay file (see [`keel_core::Replay`]): its seed, tick
+    /// rate, settings and input replace the usual ones, and live keys are
+    /// ignored. Headless for the replay's length unless `ticks` or `frames`
+    /// say otherwise. Native only.
+    pub replay: Option<PathBuf>,
+    /// Write the run as a replay file when it ends. Native only.
+    pub record: Option<PathBuf>,
+    /// Revision of the game content the simulation is built from (see
+    /// [`keel_core::SimConfig::with_content`]), set by the game, e.g. from a
+    /// build script. Recorded in replays; a replay made with another
+    /// revision is refused.
+    pub content: Option<String>,
     /// Exit after this many presented frames. `None` runs until closed.
     /// When set, the window is not resizable, so tiling window managers
     /// keep the requested size and screenshots are predictable.
@@ -44,6 +56,9 @@ impl Config {
             update_hz: 60,
             seed: 0,
             ticks: None,
+            replay: None,
+            record: None,
+            content: None,
             frames: None,
             screenshot: None,
             timeout: None,
@@ -56,6 +71,10 @@ impl Config {
 Options:
   --ticks N          run N simulation ticks headless (no window, no GPU), report, exit
   --seed N           seed for the simulation (default 0)
+  --record PATH      write the run's seed, settings and input to a replay file
+  --replay PATH      play a replay file back headless (add --frames N or
+                     --screenshot to watch it in a window, --ticks N to
+                     stop early or run on past its end)
   --frames N         exit after N presented frames
   --screenshot PATH  save the last frame as PNG (implies --frames 60)
   --size WxH         window size in logical pixels (default 960x540)
@@ -68,8 +87,15 @@ Options:
   -h, --help         show this help
 
 In a browser, the same options come from the page URL without the leading
-dashes, e.g. ?frames=120&screenshot=shot.png&backend=webgl2. Upper-case query
-keys are game settings (see keel_app::setting).";
+dashes, e.g. ?frames=120&screenshot=shot.png&backend=webgl2 (except --record
+and --replay). Upper-case query keys are game settings (see
+keel_app::setting).";
+
+    /// Whether the run is simulation only, without a window: `--ticks`, or
+    /// `--replay` without `--frames`.
+    pub fn is_headless(&self) -> bool {
+        self.ticks.is_some() || (self.replay.is_some() && self.frames.is_none())
+    }
 
     /// Applies the standard Keel options from the process arguments.
     /// Exits the process with usage text on `--help` or a bad option.
@@ -94,6 +120,7 @@ keys are game settings (see keel_app::setting).";
         args: impl IntoIterator<Item = String>,
     ) -> Result<Option<Self>, String> {
         let mut args = args.into_iter();
+        let mut seed_given = false;
         while let Some(arg) = args.next() {
             let mut value = |name: &str| args.next().ok_or_else(|| format!("{name} needs a value"));
             match arg.as_str() {
@@ -111,7 +138,12 @@ keys are game settings (see keel_app::setting).";
                     }
                     self.ticks = Some(n);
                 }
-                "--seed" => self.seed = parse(&value("--seed")?, "--seed")?,
+                "--seed" => {
+                    self.seed = parse(&value("--seed")?, "--seed")?;
+                    seed_given = true;
+                }
+                "--record" => self.record = Some(value("--record")?.into()),
+                "--replay" => self.replay = Some(value("--replay")?.into()),
                 "--screenshot" => self.screenshot = Some(value("--screenshot")?.into()),
                 "--size" => {
                     let v = value("--size")?;
@@ -137,6 +169,14 @@ keys are game settings (see keel_app::setting).";
                 "-h" | "--help" => return Ok(None),
                 other => return Err(format!("unknown option {other:?}")),
             }
+        }
+        if seed_given && self.replay.is_some() {
+            return Err("--seed cannot be combined with --replay: the replay sets the seed".into());
+        }
+        let watching = self.frames.is_some() || self.screenshot.is_some();
+        if self.replay.is_some() && self.ticks.is_none() && !watching {
+            self.json = true;
+            return Ok(Some(self));
         }
         if self.ticks.is_some() {
             if self.frames.is_some() || self.screenshot.is_some() {
@@ -174,7 +214,14 @@ keys are game settings (see keel_app::setting).";
             args.push(format!("--{}", percent_decode(key)?));
             args.extend(value.map(percent_decode).transpose()?);
         }
-        self.parse_from(args)
+        let config = self.parse_from(args)?;
+        if config
+            .as_ref()
+            .is_some_and(|c| c.record.is_some() || c.replay.is_some())
+        {
+            return Err("record and replay need files; they do not work in a browser yet".into());
+        }
+        Ok(config)
     }
 }
 
@@ -286,6 +333,37 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!((c.ticks, c.seed), (Some(9), 3));
+    }
+
+    #[test]
+    fn replays_run_headless_unless_watched() {
+        let c = parse_args(&["--replay", "a.replay", "--record", "b.replay"])
+            .unwrap()
+            .unwrap();
+        assert_eq!(c.replay, Some("a.replay".into()));
+        assert_eq!(c.record, Some("b.replay".into()));
+        assert!(c.is_headless() && c.json);
+        assert_eq!((c.ticks, c.frames, c.timeout), (None, None, None));
+
+        let c = parse_args(&["--replay", "a.replay", "--ticks", "10"])
+            .unwrap()
+            .unwrap();
+        assert!(c.is_headless());
+
+        let c = parse_args(&["--replay", "a.replay", "--screenshot", "a.png"])
+            .unwrap()
+            .unwrap();
+        assert!(!c.is_headless());
+        assert_eq!(c.frames, Some(60));
+
+        let c = parse_args(&["--record", "b.replay"]).unwrap().unwrap();
+        assert!(!c.is_headless());
+
+        let err = parse_args(&["--replay", "a.replay", "--seed", "1"]).unwrap_err();
+        assert!(err.contains("the replay sets the seed"), "{err}");
+        assert!(parse_args(&["--seed", "1", "--replay", "a"]).is_err());
+        assert!(Config::new("t").parse_query("replay=a").is_err());
+        assert!(Config::new("t").parse_query("record=a").is_err());
     }
 
     #[test]

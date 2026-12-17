@@ -28,6 +28,22 @@ pub enum SimError {
         next: u64,
     },
     ZeroTickRate,
+    /// A replay text that does not parse. `line` counts from 1.
+    BadReplay {
+        line: usize,
+        message: String,
+    },
+    /// A replay input that would never be applied: replays run ticks
+    /// `0..ticks`.
+    InputAfterEnd {
+        tick: u64,
+        ticks: u64,
+    },
+    /// A replay recorded with different game content than is loaded now.
+    ContentMismatch {
+        recorded: Option<String>,
+        current: Option<String>,
+    },
 }
 
 impl fmt::Display for SimError {
@@ -59,6 +75,22 @@ impl fmt::Display for SimError {
                 "input scheduled for tick {tick}, but the next tick to run is {next}"
             ),
             Self::ZeroTickRate => f.write_str("tick rate must be positive"),
+            Self::BadReplay { line: 0, message } => f.write_str(message),
+            Self::BadReplay { line, message } => write!(f, "line {line}: {message}"),
+            Self::InputAfterEnd { tick, ticks } => write!(
+                f,
+                "input at tick {tick} is never applied: the replay ends after {ticks} ticks"
+            ),
+            Self::ContentMismatch { recorded, current } => {
+                let rev =
+                    |r: &Option<String>| r.as_deref().map_or("none".into(), |r| format!("{r:?}"));
+                write!(
+                    f,
+                    "replay was recorded with content {} but content {} is loaded",
+                    rev(recorded),
+                    rev(current)
+                )
+            }
         }
     }
 }

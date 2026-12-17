@@ -32,5 +32,9 @@ web-sys = { version = "0.3.107", features = ["console", "Location", "Performance
 name = "window"
 harness = false
 
+[[test]]
+name = "replay_window"
+harness = false
+
 [lints]
 workspace = true

@@ -136,18 +136,21 @@ impl InputState {
     /// Pressing a held action or releasing a free one does nothing, so key
     /// repeat cannot cause extra presses. A press and a release in the same
     /// tick (a tap) leave the action pressed and released but not held.
-    pub(crate) fn apply(&mut self, action: Action, edge: Edge) {
+    /// Returns whether the edge changed anything.
+    pub(crate) fn apply(&mut self, action: Action, edge: Edge) -> bool {
         let bit = action.bit();
         match edge {
             Edge::Press if self.held & bit == 0 => {
                 self.held |= bit;
                 self.pressed |= bit;
+                true
             }
             Edge::Release if self.held & bit != 0 => {
                 self.held &= !bit;
                 self.released |= bit;
+                true
             }
-            _ => {}
+            _ => false,
         }
     }
 

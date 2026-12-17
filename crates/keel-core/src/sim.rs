@@ -5,6 +5,7 @@ use std::str::FromStr;
 
 use crate::error::name_list;
 use crate::input::{Action, ActionRef, Actions, Edge, Input, InputState};
+use crate::replay::{RecordedInput, Replay};
 use crate::{Rng, SimError};
 
 /// Everything besides input that decides how a simulation runs. Recording
@@ -15,6 +16,7 @@ pub struct SimConfig {
     /// Fixed steps per simulated second.
     pub tick_hz: u32,
     settings: BTreeMap<String, String>,
+    content: Option<String>,
 }
 
 impl SimConfig {
@@ -24,6 +26,7 @@ impl SimConfig {
             seed,
             tick_hz: 60,
             settings: BTreeMap::new(),
+            content: None,
         }
     }
 
@@ -41,6 +44,19 @@ impl SimConfig {
 
     pub fn setting(&self, name: &str) -> Option<&str> {
         self.settings.get(name).map(String::as_str)
+    }
+
+    /// Sets the revision of the game content (levels, balance tables, …) the
+    /// simulation is built from, e.g. a hash or version. Replays record it,
+    /// and [`Replay::check_content`] refuses a replay made with another one.
+    pub fn with_content(mut self, revision: impl Into<String>) -> Self {
+        self.content = Some(revision.into());
+        self
+    }
+
+    /// The content revision, if one was set.
+    pub fn content(&self) -> Option<&str> {
+        self.content.as_deref()
     }
 
     /// All settings, sorted by name.
@@ -173,6 +189,8 @@ pub struct Session<S> {
     tick: u64,
     input: InputState,
     scheduled: BTreeMap<u64, Vec<(Action, Edge)>>,
+    /// Every edge that changed the input, in the order applied.
+    recorded: Vec<(u64, Action, Edge)>,
 }
 
 impl<S: Simulation> Session<S> {
@@ -211,7 +229,55 @@ impl<S: Simulation> Session<S> {
             tick: 0,
             input: InputState::default(),
             scheduled: BTreeMap::new(),
+            recorded: Vec::new(),
         })
+    }
+
+    /// A session that will play `replay` back: its config, with every
+    /// recorded input scheduled. Run it to `replay.ticks` (or use
+    /// [`Replay::run`]) to reproduce the recorded run.
+    ///
+    /// Fails like [`Session::new`], on an action `S` does not declare, or on
+    /// an input at or after `replay.ticks`. Does not check the content
+    /// revision; see [`Replay::check_content`].
+    pub fn from_replay(replay: &Replay) -> Result<Self, SimError> {
+        let mut session = Self::new(replay.config.clone())?;
+        for input in &replay.inputs {
+            if input.tick >= replay.ticks {
+                return Err(SimError::InputAfterEnd {
+                    tick: input.tick,
+                    ticks: replay.ticks,
+                });
+            }
+            session.schedule(input.tick, input.action.as_str(), input.edge)?;
+        }
+        Ok(session)
+    }
+
+    /// The run so far as a [`Replay`]: config, ticks run and every input
+    /// that changed something (a press of a held action, such as key repeat,
+    /// is left out). Input scheduled for later ticks is not included, and
+    /// neither are changes made through [`Session::sim_mut`].
+    pub fn replay(&self) -> Replay {
+        Replay {
+            config: self.config.clone(),
+            ticks: self.tick,
+            inputs: self
+                .recorded
+                .iter()
+                .map(|&(tick, action, edge)| RecordedInput {
+                    tick,
+                    action: self.actions.name(action).to_string(),
+                    edge,
+                })
+                .collect(),
+        }
+    }
+
+    /// Inputs applied so far that changed something (the length of
+    /// [`Session::replay`]'s `inputs`).
+    pub fn inputs_applied(&self) -> usize {
+        self.recorded.len()
     }
 
     /// Ticks run so far, which is also the index of the next tick.
@@ -293,7 +359,9 @@ impl<S: Simulation> Session<S> {
         let mut state = self.input.next_tick();
         if let Some(edges) = self.scheduled.remove(&index) {
             for (action, edge) in edges {
-                state.apply(action, edge);
+                if state.apply(action, edge) {
+                    self.recorded.push((index, action, edge));
+                }
             }
         }
         self.input = state;

@@ -1,5 +1,7 @@
-//! Headless `--ticks` runs and checks that happen before any window opens.
-//! None of these need a display or GPU.
+//! Headless `--ticks` and `--replay` runs and checks that happen before any
+//! window opens. None of these need a display or GPU.
+
+use std::path::PathBuf;
 
 use keel_app::{Config, Context, Game, KeyCode, Setup, Simulation, Tick, wgpu};
 
@@ -39,6 +41,108 @@ fn runs_exact_ticks_and_reports() {
     assert!(report.settings.is_empty());
 }
 
+/// A fresh directory for one test's files.
+fn scratch(test: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("keel-ticks-{}-{test}", std::process::id()));
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn arg(path: &std::path::Path) -> &str {
+    path.to_str().unwrap()
+}
+
+#[test]
+fn records_a_headless_run() {
+    let dir = scratch("record");
+    let out = dir.join("new/dir/run.replay");
+    let report = keel_app::run_ticks::<Counter>(&config(&[
+        "--ticks",
+        "30",
+        "--seed",
+        "9",
+        "--record",
+        arg(&out),
+    ]));
+    assert_eq!(report.error, None);
+    assert_eq!(report.record.as_deref(), Some(out.as_path()));
+    assert_eq!(
+        std::fs::read_to_string(&out).unwrap(),
+        "keel-replay 1\nseed 9\ntick_hz 60\nticks 30\n"
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn plays_a_replay_back_and_records_it_again() {
+    let dir = scratch("replay");
+    let input = dir.join("in.replay");
+    let text = "keel-replay 1\nseed 3\ntick_hz 30\ncontent rev-2\nticks 20\n0 +jump\n5 -jump\n";
+    std::fs::write(&input, text).unwrap();
+    let output = dir.join("out.replay");
+
+    let mut c = config(&["--replay", arg(&input), "--record", arg(&output)]);
+    c.content = Some("rev-2".into());
+    let report = keel_app::run_ticks::<Counter>(&c);
+    assert_eq!(report.error, None);
+    assert_eq!((report.seed, report.tick_hz), (3, 30));
+    assert_eq!(report.content.as_deref(), Some("rev-2"));
+    assert_eq!((report.ticks, report.inputs), (20, 2));
+    assert_eq!(report.replay.as_deref(), Some(input.as_path()));
+    assert_eq!(std::fs::read_to_string(&output).unwrap(), text);
+
+    // --ticks stops early or runs on past the end.
+    for (ticks, inputs) in [("4", 1), ("8", 2), ("50", 2)] {
+        let mut c = config(&["--replay", arg(&input), "--ticks", ticks]);
+        c.content = Some("rev-2".into());
+        let report = keel_app::run_ticks::<Counter>(&c);
+        assert_eq!(report.error, None);
+        assert_eq!(report.ticks.to_string(), ticks);
+        assert_eq!(report.inputs, inputs);
+    }
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn bad_replays_fail_with_the_file_and_reason() {
+    let dir = scratch("bad");
+    let run = |name: &str, text: &str| {
+        let path = dir.join(name);
+        std::fs::write(&path, text).unwrap();
+        let error = keel_app::run_ticks::<Counter>(&config(&["--replay", arg(&path)]))
+            .error
+            .unwrap();
+        error.replace(arg(&path), name)
+    };
+    let head = "keel-replay 1\nseed 0\ntick_hz 60\nticks 9\n";
+    assert_eq!(
+        run(
+            "content.replay",
+            "keel-replay 1\nseed 0\ntick_hz 60\ncontent r1\nticks 9\n"
+        ),
+        "replay content.replay: replay was recorded with content \"r1\" but content none is loaded"
+    );
+    assert_eq!(
+        run("action.replay", &format!("{head}2 +jmup\n")),
+        "replay action.replay: unknown action \"jmup\" (declared: jump)"
+    );
+    assert_eq!(
+        run("setting.replay", &format!("{head}setting SPEED 2\n")),
+        "replay setting.replay: undeclared setting \"SPEED\" (declared: KEEL_TEST_START)"
+    );
+    assert_eq!(
+        run("order.replay", &format!("{head}5 +jump\n2 -jump\n")),
+        "replay order.replay: line 6: tick 2 comes after tick 5; input lines must be in tick order"
+    );
+    let missing = dir.join("missing.replay");
+    let error = keel_app::run_ticks::<Counter>(&config(&["--replay", arg(&missing)]))
+        .error
+        .unwrap();
+    assert!(error.starts_with("could not read replay "), "{error}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
 #[test]
 fn rejects_a_wrong_key_binding_before_opening_a_window() {
     struct BadBinding;
@@ -68,4 +172,5 @@ fn windowed_run_refuses_ticks() {
         fn render(&mut self, _: &mut wgpu::RenderPass<'_>) {}
     }
     assert!(keel_app::run::<Plain>(config(&["--ticks", "1"])).is_err());
+    assert!(keel_app::run::<Plain>(config(&["--replay", "a.replay"])).is_err());
 }

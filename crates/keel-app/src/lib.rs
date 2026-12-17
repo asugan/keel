@@ -6,8 +6,9 @@
 //! it once per displayed frame, and maps keys to actions.
 //!
 //! Every game gets the same options for agents and CI (see [`Config`]): run
-//! exact simulation ticks headless (`--ticks`), or run a fixed number of
-//! frames, save a screenshot of the last one and print a JSON report.
+//! exact simulation ticks headless (`--ticks`), record a run and play it
+//! back (`--record`, `--replay`), or run a fixed number of frames, save a
+//! screenshot of the last one and print a JSON report.
 //! Natively they come from the command line, in a browser from the page URL.
 //! [`launch`] handles both:
 //!
@@ -35,7 +36,7 @@ mod web;
 
 pub use config::Config;
 pub use headless::{run_ticks, sim_config};
-pub use keel_core::{Edge, Input, Rng, Session, Setup, SimConfig, Simulation, Tick};
+pub use keel_core::{Edge, Input, Replay, Rng, Session, Setup, SimConfig, Simulation, Tick};
 pub use keel_render::{Camera2d, Color, Filter, Gpu, Image, Sprite, SpriteBatch, TextureId, wgpu};
 pub use report::{FrameStats, RunReport, TickReport};
 pub use runner::AppError;
@@ -48,12 +49,13 @@ pub use winit::keyboard::KeyCode;
 /// Runs `G` with the standard options applied: from the command line
 /// natively (exiting with code 1 on failure, 2 on bad options), from the page
 /// URL in a browser (failures go to the console and `window.keelReport`).
-/// With `--ticks` only the simulation runs (see [`run_ticks`]).
+/// With `--ticks`, or `--replay` without `--frames`, only the simulation
+/// runs (see [`run_ticks`]).
 pub fn launch<G: Game>(config: Config) {
     #[cfg(not(target_arch = "wasm32"))]
     {
         let config = config.parse_args();
-        if config.ticks.is_some() {
+        if config.is_headless() {
             if let Some(err) = run_ticks::<G::Sim>(&config).error {
                 eprintln!("error: {err}");
                 std::process::exit(1);
@@ -67,7 +69,7 @@ pub fn launch<G: Game>(config: Config) {
     {
         web::install_panic_hook();
         match config.parse_query(&web::query()) {
-            Ok(Some(config)) if config.ticks.is_some() => {
+            Ok(Some(config)) if config.is_headless() => {
                 run_ticks::<G::Sim>(&config);
             }
             Ok(Some(config)) => spawn::<G>(config),

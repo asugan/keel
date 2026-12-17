@@ -5,6 +5,10 @@
 //! cargo run -p keel-app --example mover
 //! cargo run -p keel-app --example mover -- --ticks 600 --seed 7
 //! cargo run -p keel-app --example mover -- --screenshot target/keel/mover.png
+//! # Play, then replay what you did headless or in a window:
+//! cargo run -p keel-app --example mover -- --record target/keel/mover.replay
+//! cargo run -p keel-app --example mover -- --replay target/keel/mover.replay
+//! cargo run -p keel-app --example mover -- --replay target/keel/mover.replay --frames 600
 //! ```
 //!
 //! The simulation knows only the actions `left`, `right`, `up` and `down`;

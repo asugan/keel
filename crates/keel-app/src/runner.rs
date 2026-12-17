@@ -33,7 +33,9 @@ impl std::error::Error for AppError {}
 /// presented) and returns what happened.
 ///
 /// With `config.json`, the report is also printed to stdout as one JSON line,
-/// including on failure. Escape closes the window.
+/// including on failure. Escape closes the window. With `config.replay` the
+/// replay's input drives the simulation and keys are ignored; with
+/// `config.record` the run is saved as a replay file when the window closes.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn run<G: Game>(config: Config) -> Result<RunReport, AppError> {
     let started = Instant::now();
@@ -47,23 +49,40 @@ pub fn run<G: Game>(config: Config) -> Result<RunReport, AppError> {
             report: None,
         }
     };
-    if config.ticks.is_some() {
+    if config.is_headless() {
         return Err(early(
-            "--ticks runs without a window: use run_ticks, or launch".into(),
+            "--ticks, and --replay without --frames, run without a window: \
+             use run_ticks, or launch"
+                .into(),
         ));
     }
     let mut runner = Runner::<G>::new(config, started).map_err(early)?;
     let event_loop = EventLoop::new().map_err(|err| {
-        early(format!(
-            "could not start the event loop: {err}. Is there a display? \
-             (DISPLAY or WAYLAND_DISPLAY must be set)"
-        ))
+        early(match err {
+            winit::error::EventLoopError::RecreationAttempt => {
+                "could not start the event loop: winit allows only one per process, \
+                 so run each windowed test in its own binary"
+                    .into()
+            }
+            err => format!(
+                "could not start the event loop: {err}. Is there a display? \
+                 (DISPLAY or WAYLAND_DISPLAY must be set)"
+            ),
+        })
     })?;
 
     if let Err(err) = event_loop.run_app(&mut runner) {
         runner
             .error
             .get_or_insert(format!("event loop failed: {err}"));
+    }
+    if let Some(path) = runner.config.record.clone() {
+        match crate::headless::save_replay(&runner.session, &path) {
+            Ok(()) => runner.recorded = Some(path),
+            Err(err) => {
+                runner.error.get_or_insert(err);
+            }
+        }
     }
 
     let report = runner.report();
@@ -111,6 +130,10 @@ struct Runner<G: Game> {
     started: Instant,
     /// The simulation; exists before the window so setup errors come first.
     session: Session<G::Sim>,
+    /// Playing a replay back: keys do not reach the simulation.
+    replaying: bool,
+    /// Where the run was saved as a replay, once it has been.
+    recorded: Option<std::path::PathBuf>,
     bindings: Vec<(KeyCode, Action)>,
     /// Bound keys currently down, so releasing one of two keys bound to the
     /// same action keeps the action held.
@@ -145,10 +168,10 @@ struct Running<G: Game> {
 }
 
 impl<G: Game> Runner<G> {
-    /// Creates the simulation and checks the key bindings.
+    /// Creates the simulation (or loads the replay) and checks the key
+    /// bindings.
     fn new(config: Config, started: Instant) -> Result<Self, String> {
-        let session = Session::<G::Sim>::new(crate::sim_config::<G::Sim>(&config))
-            .map_err(|err| format!("simulation setup failed: {err}"))?;
+        let (session, replay_ticks) = crate::headless::start_session::<G::Sim>(&config)?;
         let bindings = G::BINDINGS
             .iter()
             .map(|&(key, name)| {
@@ -161,6 +184,8 @@ impl<G: Game> Runner<G> {
             config,
             started,
             session,
+            replaying: replay_ticks.is_some(),
+            recorded: None,
             bindings,
             keys_down: Vec::new(),
             window: None,
@@ -179,7 +204,7 @@ impl<G: Game> Runner<G> {
         let PhysicalKey::Code(code) = event.physical_key else {
             return;
         };
-        if event.repeat {
+        if event.repeat || self.replaying {
             return;
         }
         let down = event.state == ElementState::Pressed;
@@ -312,7 +337,7 @@ impl<G: Game> Runner<G> {
             gpu,
             surface,
             game,
-            clock: FixedClock::new(self.config.update_hz, 8),
+            clock: FixedClock::new(self.session.config().tick_hz, 8),
             frames: 0,
             skipped: 0,
             startup_ms: 0.0,
@@ -481,6 +506,9 @@ impl<G: Game> Runner<G> {
             ticks: self.session.tick(),
             seed: self.session.config().seed,
             tick_hz: self.session.config().tick_hz,
+            inputs: self.session.inputs_applied() as u64,
+            replay: self.config.replay.clone(),
+            record: self.recorded.clone(),
             startup_ms: state.startup_ms,
             page_first_frame_ms: state.page_first_frame_ms,
             elapsed_ms: self.started.elapsed().as_secs_f64() * 1000.0,
@@ -547,7 +575,9 @@ impl<G: Game> ApplicationHandler for Runner<G> {
             // Key-up events for keys released elsewhere never arrive.
             WindowEvent::Focused(false) => {
                 self.keys_down.clear();
-                self.session.release_all();
+                if !self.replaying {
+                    self.session.release_all();
+                }
             }
             WindowEvent::Resized(size) => {
                 if let (Some(state), Some(window)) = (self.state.as_mut(), self.window.as_ref()) {

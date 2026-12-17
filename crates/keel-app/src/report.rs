@@ -21,6 +21,13 @@ pub struct RunReport {
     pub ticks: u64,
     pub seed: u64,
     pub tick_hz: u32,
+    /// Inputs applied that changed something (see
+    /// `Session::inputs_applied`).
+    pub inputs: u64,
+    /// The replay file played back, if any.
+    pub replay: Option<PathBuf>,
+    /// The replay file written at the end, if one was.
+    pub record: Option<PathBuf>,
     /// From calling `run` to the first presented frame.
     pub startup_ms: f64,
     /// Browser only: from the start of page navigation to the first
@@ -97,6 +104,7 @@ impl RunReport {
             ("ticks", self.ticks),
             ("seed", self.seed),
             ("tick_hz", u64::from(self.tick_hz)),
+            ("inputs", self.inputs),
         ] {
             field(&mut out, name);
             let _ = write!(out, "{value}");
@@ -120,16 +128,19 @@ impl RunReport {
         self.frame_interval.write_json(&mut out);
         field(&mut out, "frame_cpu");
         self.frame_cpu.write_json(&mut out);
-        field(&mut out, "screenshot");
-        match &self.screenshot {
-            Some(path) => write_str(&mut out, &path.to_string_lossy()),
-            None => out.push_str("null"),
+        for (name, path) in [
+            ("replay", &self.replay),
+            ("record", &self.record),
+            ("screenshot", &self.screenshot),
+        ] {
+            field(&mut out, name);
+            write_opt(
+                &mut out,
+                path.as_ref().map(|p| p.to_string_lossy()).as_deref(),
+            );
         }
         field(&mut out, "error");
-        match &self.error {
-            Some(err) => write_str(&mut out, err),
-            None => out.push_str("null"),
-        }
+        write_opt(&mut out, self.error.as_deref());
         out.push('}');
         out
     }
@@ -140,14 +151,22 @@ impl RunReport {
 pub struct TickReport {
     pub seed: u64,
     pub tick_hz: u32,
+    /// Content revision the simulation ran with.
+    pub content: Option<String>,
     /// Game settings the simulation declared and got, sorted by name.
     pub settings: Vec<(String, String)>,
     /// Ticks actually run.
     pub ticks: u64,
+    /// Inputs applied that changed something (from a replay).
+    pub inputs: u64,
     /// Simulated seconds (`ticks / tick_hz`).
     pub sim_seconds: f64,
     /// Wall-clock time for setup and all ticks.
     pub elapsed_ms: f64,
+    /// The replay file played back, if any.
+    pub replay: Option<PathBuf>,
+    /// The replay file written at the end, if one was.
+    pub record: Option<PathBuf>,
     pub error: Option<String>,
 }
 
@@ -157,9 +176,11 @@ impl TickReport {
         let mut out = String::new();
         let _ = write!(
             out,
-            "{{\"seed\":{},\"tick_hz\":{},\"settings\":{{",
+            "{{\"seed\":{},\"tick_hz\":{},\"content\":",
             self.seed, self.tick_hz
         );
+        write_opt(&mut out, self.content.as_deref());
+        out.push_str(",\"settings\":{");
         for (i, (name, value)) in self.settings.iter().enumerate() {
             if i > 0 {
                 out.push(',');
@@ -170,15 +191,28 @@ impl TickReport {
         }
         let _ = write!(
             out,
-            "}},\"ticks\":{},\"sim_seconds\":{:.3},\"elapsed_ms\":{:.3},\"error\":",
-            self.ticks, self.sim_seconds, self.elapsed_ms
+            "}},\"ticks\":{},\"inputs\":{},\"sim_seconds\":{:.3},\"elapsed_ms\":{:.3}",
+            self.ticks, self.inputs, self.sim_seconds, self.elapsed_ms
         );
-        match &self.error {
-            Some(err) => write_str(&mut out, err),
-            None => out.push_str("null"),
+        for (name, value) in [
+            ("replay", self.replay.as_ref().map(|p| p.to_string_lossy())),
+            ("record", self.record.as_ref().map(|p| p.to_string_lossy())),
+        ] {
+            let _ = write!(out, ",\"{name}\":");
+            write_opt(&mut out, value.as_deref());
         }
+        out.push_str(",\"error\":");
+        write_opt(&mut out, self.error.as_deref());
         out.push('}');
         out
+    }
+}
+
+/// Writes a JSON string literal, or `null`.
+fn write_opt(out: &mut String, s: Option<&str>) {
+    match s {
+        Some(s) => write_str(out, s),
+        None => out.push_str("null"),
     }
 }
 
@@ -246,6 +280,9 @@ mod tests {
             ticks: 3,
             seed: 7,
             tick_hz: 60,
+            inputs: 2,
+            replay: Some("in.replay".into()),
+            record: None,
             startup_ms: 1.0,
             page_first_frame_ms: None,
             elapsed_ms: 2.0,
@@ -257,8 +294,10 @@ mod tests {
         let json = report.to_json();
         assert!(json.starts_with("{\"adapter\":\"GPU \\\"X\\\"\","));
         assert!(json.contains(",\"frames\":3,"));
-        assert!(json.contains(",\"ticks\":3,\"seed\":7,\"tick_hz\":60,"));
-        assert!(json.contains(",\"screenshot\":null,\"error\":\"boom\"}"));
+        assert!(json.contains(",\"ticks\":3,\"seed\":7,\"tick_hz\":60,\"inputs\":2,"));
+        assert!(json.contains(
+            ",\"replay\":\"in.replay\",\"record\":null,\"screenshot\":null,\"error\":\"boom\"}"
+        ));
         assert!(!json.contains('\n'));
     }
 
@@ -267,15 +306,19 @@ mod tests {
         let report = TickReport {
             seed: 42,
             tick_hz: 60,
+            content: Some("rev-1".into()),
             settings: vec![("A".into(), "1".into()), ("B".into(), "x\"y".into())],
             ticks: 600,
+            inputs: 4,
             sim_seconds: 10.0,
             elapsed_ms: 1.5,
+            replay: None,
+            record: Some("out/run.replay".into()),
             error: None,
         };
         assert_eq!(
             report.to_json(),
-            r#"{"seed":42,"tick_hz":60,"settings":{"A":"1","B":"x\"y"},"ticks":600,"sim_seconds":10.000,"elapsed_ms":1.500,"error":null}"#
+            r#"{"seed":42,"tick_hz":60,"content":"rev-1","settings":{"A":"1","B":"x\"y"},"ticks":600,"inputs":4,"sim_seconds":10.000,"elapsed_ms":1.500,"replay":null,"record":"out/run.replay","error":null}"#
         );
     }
 }

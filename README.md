@@ -23,7 +23,7 @@ Keel is designed for agents that **build games**, not for running a language mod
 | Fewer tokens | Return a short answer first. Make detailed logs and images available when the agent needs them. Count retries and failed attempts, too. |
 | Fast games | Keep the simulation independent of the GPU, batch sprites and measure frame times and web download sizes. |
 
-**Early development.** Keel starts with 2D rendering. The runtime, native and browser examples, offscreen rendering and capture tools work today. So do headless simulation ticks and tick-indexed input. Next in [reproducible gameplay](docs/roadmap.md#phase-2--agent-driven-gameplay): record and replay input, state checkpoints and scenario tests. A high-level game API and MCP integration are not available yet.
+**Early development.** Keel starts with 2D rendering. The runtime, native and browser examples, offscreen rendering and capture tools work today. So do headless simulation ticks, tick-indexed input and plain-text input replays. Next in [reproducible gameplay](docs/roadmap.md#phase-2--agent-driven-gameplay): state checkpoints and scenario tests. A high-level game API and MCP integration are not available yet.
 
 ## Quickstart
 
@@ -67,6 +67,8 @@ cargo test -p keel-render --test sprites
 | --- | --- |
 | `--ticks N` | Run exactly N simulation ticks headless (no window, no GPU), print a report and exit. |
 | `--seed N` | Seed the simulation's generator. Defaults to 0. |
+| `--record PATH` | Write the run's seed, tick rate, settings, content revision and input to a replay file when it ends, windowed or headless. |
+| `--replay PATH` | Play a replay file back headless. Add `--frames N` or `--screenshot` to watch it in a window, or `--ticks N` to stop early or continue past the end. Cannot be combined with `--seed`. |
 | `--frames N` | Exit after N presented frames and keep the window size fixed. This is not a simulation tick count. |
 | `--screenshot PATH` | Save the final frame as a PNG. Defaults to 60 frames if no count is given. |
 | `--size WxH` | Set the window size in logical pixels. |
@@ -140,7 +142,7 @@ cargo run -q -p keel-app --example mover -- --ticks 600 --seed 7
 ```
 
 ```json
-{"seed":7,"tick_hz":60,"settings":{},"ticks":600,"sim_seconds":10.000,"elapsed_ms":0.044,"error":null}
+{"seed":7,"tick_hz":60,"content":null,"settings":{},"ticks":600,"inputs":0,"sim_seconds":10.000,"elapsed_ms":0.044,"replay":null,"record":null,"error":null}
 ```
 
 In tests, drive a [`Session`](crates/keel-core/src/sim.rs) directly. Schedule input at exact ticks, run and assert on the state. Same seed and same input give identical state ([example](crates/keel-core/tests/session.rs)).
@@ -152,6 +154,30 @@ session.schedule(70, "right", Edge::Release)?;
 session.run(120);
 assert!(session.sim().position[0] > 200.0);
 ```
+
+### Record and replay
+
+Every session records the inputs that changed something. A [`Replay`](crates/keel-core/src/replay.rs) holds the seed, tick rate, settings, content revision, length and those inputs. Its text form is short enough to read, diff and write by hand:
+
+```text
+keel-replay 1
+seed 7
+tick_hz 60
+setting KEEL_SPEED 120
+ticks 600
+# tick, then +action (press) or -action (release)
+0 +right
+120 -right +down
+```
+
+```sh
+# Play it back headless and write it out again (or record a live session with --record):
+cargo run -q -p keel-app --example mover -- --replay mover.replay --record again.replay
+# Watch it in a window:
+cargo run -q -p keel-app --example mover -- --replay mover.replay --frames 300
+```
+
+In tests, `session.replay()` captures a run and `replay.run::<Mover>()?` plays it back. Playback gives bit-identical state on the same build and target ([example](crates/keel-core/tests/replay.rs)). Settings come from the replay, not the environment. Set `Config::content` to the revision of your game data. Keel refuses to play a replay recorded with another revision. Browsers cannot read or write replay files yet.
 
 <details>
 <summary><strong>Sprite batching example</strong></summary>
@@ -210,7 +236,7 @@ Start with the [roadmap](docs/roadmap.md) for priorities and the [contribution g
 
 | Crate | Where to work |
 | --- | --- |
-| [`keel-core`](crates/keel-core) | Simulation interface, headless sessions, input actions, seeded RNG and fixed-step clock. No window, GPU, audio device or OS dependency. |
+| [`keel-core`](crates/keel-core) | Simulation interface, headless sessions, input actions, replays, seeded RNG and fixed-step clock. No window, GPU, audio device or OS dependency. |
 | [`keel-render`](crates/keel-render) | `wgpu` rendering, WGSL shaders, cameras, sprite batching and PNG readback. |
 | [`keel-app`](crates/keel-app) | `winit` window, browser canvas, game loop and run reports. |
 | [`keel-cli`](crates/keel-cli) | Web builds, local server and headless Chrome automation. |
