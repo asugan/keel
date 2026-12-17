@@ -87,12 +87,18 @@ pub fn command(args: &NewArgs) -> Result<Output, Diagnostic> {
         }
     }
     files.sort_unstable();
+    let git = if args.no_git {
+        "skipped"
+    } else {
+        git_init(&args.path)
+    };
 
     let mut json = json!({
         "path": args.path,
         "name": name,
         "keel": keel,
         "files": files,
+        "git": git,
         "next": format!("cd {} && keel verify", args.path.display()),
     });
     if !on_path("keel") {
@@ -198,6 +204,28 @@ fn toml_string(text: &str) -> String {
     }
     out.push('"');
     out
+}
+
+/// Makes the project a git repository, as `cargo new` does, unless it is
+/// already inside one. Says what happened; a missing git is not an error.
+fn git_init(dir: &Path) -> &'static str {
+    let git = |args: &[&str]| {
+        std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+    };
+    match git(&["rev-parse", "--is-inside-work-tree"]) {
+        Err(_) => "git not found",
+        Ok(status) if status.success() => "inside a repository",
+        Ok(_) => match git(&["init", "-q"]) {
+            Ok(status) if status.success() => "initialized",
+            _ => "git init failed",
+        },
+    }
 }
 
 fn on_path(program: &str) -> bool {

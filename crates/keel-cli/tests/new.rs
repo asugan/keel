@@ -18,9 +18,14 @@ struct Run {
 }
 
 fn keel(dir: &Path, args: &[&str]) -> Run {
+    keel_with(dir, args, &[])
+}
+
+fn keel_with(dir: &Path, args: &[&str], env: &[(&str, &Path)]) -> Run {
     let out = Command::new(env!("CARGO_BIN_EXE_keel"))
         .args(args)
         .current_dir(dir)
+        .envs(env.iter().copied())
         // Shared between runs, so only the first one builds wgpu.
         .env("CARGO_TARGET_DIR", tmp().join("new-target"))
         .output()
@@ -78,6 +83,36 @@ fn the_name_can_differ_from_the_directory() {
     assert_eq!(run.status, 0, "{}", run.stderr);
     let manifest = std::fs::read_to_string(dir.join("Cargo.toml")).unwrap();
     assert!(manifest.contains("name = \"odd_game\""), "{manifest}");
+}
+
+#[test]
+fn a_project_becomes_a_git_repository_unless_it_is_inside_one() {
+    // Git must not look above target/tmp/new, which is inside Keel's repository.
+    let ceiling = tmp().join("new");
+    let env = [("GIT_CEILING_DIRECTORIES", ceiling.as_path())];
+
+    let dir = fresh("git-own");
+    let run = keel_with(&tmp(), &["new", dir.to_str().unwrap()], &env);
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert_eq!(run.json["git"], "initialized");
+    assert!(dir.join(".git").is_dir());
+
+    let dir = fresh("git-none");
+    let run = keel_with(&tmp(), &["new", dir.to_str().unwrap(), "--no-git"], &env);
+    assert_eq!(run.json["git"], "skipped");
+    assert!(!dir.join(".git").exists());
+
+    let outer = fresh("git-outer");
+    std::fs::create_dir_all(&outer).unwrap();
+    let init = Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&outer)
+        .status();
+    assert!(init.unwrap().success());
+    let dir = outer.join("game");
+    let run = keel_with(&tmp(), &["new", dir.to_str().unwrap()], &env);
+    assert_eq!(run.json["git"], "inside a repository");
+    assert!(!dir.join(".git").exists());
 }
 
 #[test]

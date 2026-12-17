@@ -136,7 +136,7 @@ keel new ~/games/coin-game
 cd ~/games/coin-game && keel verify
 ```
 
-The project has one scene, a player that walks into a coin. `src/sim.rs` holds the state and rules, `src/view.rs` draws them, and `scenarios/coin.scenario` checks the score and position at exact ticks. A short `AGENTS.md` lists the commands and rules an agent needs, and `keel.verify` runs fmt, clippy, the tests and the scenario. The first `keel verify` builds the engine, which takes about 1.5 minutes. `--name` sets the package name (the directory's name by default) and `--keel PATH` sets another checkout. `keel new` never writes into a directory that is not empty (`E104`).
+The project has one scene, a player that walks into a coin. `src/sim.rs` holds the state and rules, `src/view.rs` draws them, and `scenarios/coin.scenario` checks the score and position at exact ticks. A short `AGENTS.md` lists the commands and rules an agent needs, and `keel.verify` runs fmt, clippy, the tests and the scenario. The first `keel verify` builds the engine, which takes about 1.5 minutes. Like `cargo new`, it runs `git init` unless the project is already inside a git repository or you pass `--no-git`; `"git"` in the output says which. `--name` sets the package name (the directory's name by default) and `--keel PATH` sets another checkout. The dependency is an absolute path, so the project builds only where that checkout exists. `keel new` never writes into a directory that is not empty (`E104`).
 
 ## How a Keel game works
 

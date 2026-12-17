@@ -220,11 +220,13 @@ pub struct NewArgs {
     pub name: Option<String>,
     /// Keel checkout to depend on; defaults to the one `keel` was built from.
     pub keel: Option<PathBuf>,
+    /// Do not make the project a git repository.
+    pub no_git: bool,
 }
 
 impl NewArgs {
     pub fn parse(args: &[&str]) -> Result<Self, Diagnostic> {
-        let (mut path, mut name, mut keel) = (None, None, None);
+        let (mut path, mut name, mut keel, mut no_git) = (None, None, None, false);
         let mut rest = args.iter().copied();
         while let Some(arg) = rest.next() {
             let mut value = || {
@@ -234,7 +236,10 @@ impl NewArgs {
             match arg {
                 "--name" => name = Some(value()?.to_owned()),
                 "--keel" => keel = Some(PathBuf::from(value()?)),
-                _ if arg.starts_with('-') => return Err(unknown(arg, ["--name", "--keel"])),
+                "--no-git" => no_git = true,
+                _ if arg.starts_with('-') => {
+                    return Err(unknown(arg, ["--name", "--keel", "--no-git"]));
+                }
                 p if path.is_none() => path = Some(PathBuf::from(p)),
                 extra => return Err(bad(format!("one project at a time; unexpected {extra:?}"))),
             }
@@ -243,6 +248,7 @@ impl NewArgs {
             path: path.ok_or_else(|| bad("keel new needs a directory: keel new PATH"))?,
             name,
             keel,
+            no_git,
         })
     }
 }

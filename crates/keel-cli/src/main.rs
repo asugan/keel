@@ -54,6 +54,8 @@ keel new PATH     Create a game project in PATH (new or empty) with
   --keel PATH           Keel checkout to depend on (default: the one this
                         keel was built from); its Cargo.lock and
                         rust-toolchain.toml are copied
+  --no-git              do not run git init (skipped anyway inside a
+                        git repository; \"git\" in the output says which)
 
 keel verify       Run the project's required checks, listed in keel.verify
   NAME...               run only these checks
