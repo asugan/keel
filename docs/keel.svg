@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 224" width="1120" height="224" role="img" aria-labelledby="title">
+  <title id="title">Keel — a pixel sailboat crossing a moonlit sea</title>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#0b152b"/><stop offset="1" stop-color="#16415a"/>
+    </linearGradient>
+    <pattern id="waves" width="152" height="24" patternUnits="userSpaceOnUse">
+      <path fill="#23617a" d="M0 4h36v4H0zM84 16h20v4H84z"/>
+    </pattern>
+  </defs>
+  <rect width="1120" height="224" fill="url(#sky)"/>
+  <g fill="#76e6de">
+    <path d="M88 60h4v4h-4zM160 108h4v4h-4zM308 32h4v4h-4zM688 44h4v4h-4zM764 108h4v4h-4zM964 68h4v4h-4zM1052 28h4v4h-4z"/>
+    <path d="M212 28h4v8h8v4h-8v8h-4v-8h-8v-4h8zM1008 108h4v8h8v4h-8v8h-4v-8h-8v-4h8z"/>
+  </g>
+  <path fill="#ffcc85" d="M844 36h32v4h8v8h8v8h4v32h-4v8h-8v8h-8v4h-32v-4h-8v-8h-8v-8h-4V56h4v-8h8v-8h8z"/>
+  <path fill="#10253e" d="M0 112h60v8h40v12h40v8h60v12h720v-12h44v-8h44v-8h28v-8h28v-12h32V92h24v132H0z"/>
+  <path fill="url(#waves)" d="M0 156h1120v68H0z"/>
+  <path fill="#ffcc85" d="M824 156h72v4h-72zM848 168h64v4h-64zM836 180h44v4h-44zM856 192h28v4h-28zM844 208h20v4h-20z"/>
+  <g fill="#f2fafb">
+    <!-- Sail and hand-lettered wordmark on a four-pixel grid. -->
+    <path d="M432 36h4v88h-4zM424 48v72h-56v-8h8v-12h8V88h8V76h8V64h12V48z"/>
+    <path fill="#55e1c5" d="M444 64h8v12h8v12h8v12h8v12h8v8h-40zM356 128h132v8h-8v8h-12v8h-88v-8h-12v-8h-12z"/>
+    <path fill="#ffae73" d="M436 36h28v8h-12v4h-16z"/>
+    <path d="M520 56h16v32h8V76h12V64h12v-8h20v12h-12v12h-12v12h-12v8h12v12h12v12h12v16h-20v-12h-12v-12h-12v-12h-8v36h-16z"/>
+    <path id="e" fill-rule="evenodd" d="M608 76h40v8h8v32h-44v12h40v12h-44v-8h-12V88h12zM612 88v16h28V88z"/>
+    <use href="#e" x="72"/>
+    <path d="M740 56h24v72h12v12h-20v-8h-8V68h-8z"/>
+  </g>
+</svg>

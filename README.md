@@ -1,154 +1,203 @@
-# Keel
+<h1 align="center"><img src="docs/keel.svg" alt="Keel" width="100%"></h1>
 
-A lightweight, cross-platform 2D game engine written in Rust, built to be developed and used entirely by AI agents.
+<p align="center"><strong>An agent-native 2D game engine in Rust.</strong><br>
+Built for autonomous development, low token use and fast execution on desktop and the web.</p>
 
-Keel has no editor and no GUI tooling. Everything is code, plain-text data and command-line tools, so an agent can read, change, run and check every part of a game.
+<p align="center">
+  <a href="#quickstart">Quickstart</a> ·
+  <a href="#run-in-a-browser">Web builds</a> ·
+  <a href="#performance">Performance</a> ·
+  <a href="docs/roadmap.md">Roadmap</a> ·
+  <a href="#contributing">Contributing</a>
+</p>
 
-## Goals
+## Why Keel?
 
-- **Targets:** Linux, Windows, macOS, Web (WASM), Android and iOS.
-- **Small web builds**, so games load fast on portals such as CrazyGames.
-- **Headless by default:** every game can run without a window, render frames to PNG and exit.
-- **Deterministic simulation:** fixed timestep and recorded input replay, so behaviour can be asserted in tests.
-- **Text-only content:** scenes, maps and settings live in RON or JSON files.
-- **Agent tooling:** structured JSON logs, frame-time metrics and an MCP server to query and drive a running game.
+An agent changes how a sprite is drawn. How does it know the fix worked? With Keel, it can run the game for 60 frames, save the last frame, check pixels against an expectation and read a timing report. Nobody needs to open an editor, click through a scene or close a window.
 
-## Non-goals
+Keel is designed for agents that **build games**, not for running a language model inside a game. The interface is Rust, files and command-line tools. You can use it from a terminal, a coding agent or CI.
 
-- A visual editor.
-- 3D, at least at first.
+| Design goal | What that means in practice |
+| --- | --- |
+| Autonomous development | Every change should have a check an agent can run without a human watching. |
+| Fewer tokens | Return a short answer first. Make detailed logs and images available when the agent needs them. Count retries and failed attempts, too. |
+| Fast games | Keep the simulation independent of the GPU, batch sprites and measure frame times and web download sizes. |
 
-## Layout
+**Early development.** The runtime, native and browser examples, offscreen rendering and capture tools work today. Next is [reproducible gameplay](docs/roadmap.md#phase-2--agent-driven-gameplay): drive input by simulation tick, inspect state and replay failures. A high-level game API and MCP integration are not available yet.
 
-| Path | Purpose |
-|---|---|
-| `crates/keel-core` | Platform-independent core: clock, simulation loop. No window, GPU or audio. |
-| `crates/keel-render` | wgpu rendering: instanced sprite batch and 2D camera, offscreen targets read back as PNG, window surfaces with frame capture. |
-| `crates/keel-app` | winit window or browser canvas, event loop and fixed-step game loop. Implement `Game`, call `launch`. |
-| `crates/keel-cli` | The `keel` command: web builds, a dev server and headless browser runs. |
+## Quickstart
 
-Planned crates: `keel-audio`, `keel-mcp`.
-
-## Running a game
+Install [Rust with rustup](https://rustup.rs/) and Git. Run these commands from a machine with a supported graphics driver. No editor, model credentials or external game assets are required.
 
 ```sh
-cargo run -p keel-app --example triangle
+git clone https://github.com/asugan/keel.git
+cd keel
+cargo run -q -p keel-render --example offscreen -- target/keel/triangle.png 256
 ```
 
-Every Keel game accepts the same options, so agents and CI can run it unattended:
+This renders a 256 × 256 triangle **without opening a window**, writes `target/keel/triangle.png` and prints one JSON line. Here's a real run:
+
+```json
+{"adapter":"NVIDIA GeForce GTX 1060 6GB","backend":"Vulkan","device_type":"DiscreteGpu","width":256,"height":256,"init_ms":116.5,"render_ms":20.1,"path":"target/keel/triangle.png"}
+```
+
+Offscreen rendering still needs a graphics adapter. On Linux without a hardware GPU, install Mesa's software Vulkan driver (lavapipe) and prefix the command with `WGPU_ADAPTER_NAME=llvmpipe`.
+
+### Run a game and capture a frame
+
+With a desktop display available, run the self-contained [sprites example](crates/keel-app/examples/sprites.rs):
 
 ```sh
-cargo run -p keel-app --example triangle -- --frames 60 --size 480x270 --screenshot target/keel/window.png
+cargo run -q -p keel-app --example sprites -- \
+  --frames 60 --size 960x540 --screenshot target/keel/sprites.png
 ```
+
+The window closes automatically. The report includes the adapter, backend, presented frames, simulation ticks, startup time, frame intervals, CPU times and screenshot path. A failed run exits with a non-zero status.
+
+**A screenshot records what happened. A test decides whether it was correct.** Run the [sprite tests](crates/keel-render/tests/sprites.rs) to see how Keel verifies rendering without a display:
+
+```sh
+cargo test -p keel-render --test sprites
+```
+
+<details>
+<summary><strong>Native runner options</strong></summary>
 
 | Option | Effect |
-|---|---|
-| `--frames N` | Exit after N presented frames. The window is not resizable, so tiling window managers keep the size. |
-| `--screenshot PATH` | Save the last presented frame as PNG (implies `--frames 60`). |
-| `--size WxH` | Window size in logical pixels. |
-| `--no-vsync` | Present as fast as possible, for measuring frame cost. |
-| `--timeout SECS` | Fail if the frames are not reached in time (default 30 with `--frames`). |
-| `--json` | Print the report (implied by `--frames`). |
-| `--backend NAMES` | Allowed GPU backends: `vulkan`, `metal`, `dx12`, `gl`, `webgpu`, `webgl2`. |
+| --- | --- |
+| `--frames N` | Exit after N presented frames and keep the window size fixed. This is not a simulation tick count. |
+| `--screenshot PATH` | Save the final frame as a PNG. Defaults to 60 frames if no count is given. |
+| `--size WxH` | Set the window size in logical pixels. |
+| `--timeout SECS` | Fail if the frame limit is not reached in time. Defaults to 30 seconds for bounded runs. |
+| `--no-vsync` | Request unsynchronized presentation for benchmarks. |
+| `--json` | Print the run report. Implied by `--frames`. |
+| `--backend NAMES` | Restrict the graphics backends, e.g. `vulkan`, `metal`, `dx12` or `gl`, subject to platform support. |
 
-On exit the game prints one JSON line: adapter, surface format, present mode, size, frames, simulation ticks, startup time, frame interval and CPU time statistics, screenshot path and error. The exit code is non-zero on failure.
+For adapter selection, Keel also follows `WGPU_BACKEND`, `WGPU_ADAPTER_NAME` and `WGPU_POWER_PREF`. For an interactive run, omit the frame and screenshot options. Press Esc to exit.
 
-A game's `main` is one line, the same for native and web:
+</details>
 
-```rust
-fn main() {
-    keel_app::launch::<MyGame>(Config::new("My game"));
-}
-```
+## Run in a browser
 
-Game settings such as `KEEL_SPRITES` are read with `keel_app::setting`: an environment variable natively, a URL query parameter in the browser.
-
-## Web builds
-
-The same game runs in the browser on WebGPU, falling back to WebGL2 where WebGPU is missing. One-time setup:
+The same `Game` implementation runs on a browser canvas. Keel uses WebGPU when available and falls back to WebGL2 by default.
 
 ```sh
 rustup target add wasm32-unknown-unknown
-cargo install wasm-bindgen-cli --version 0.2.130 --locked   # must match Cargo.lock
-# optional but ~40% smaller: wasm-opt from https://github.com/WebAssembly/binaryen/releases
+cargo install wasm-bindgen-cli --version 0.2.130 --locked
 ```
 
+The CLI version must match `wasm-bindgen` in [Cargo.lock](Cargo.lock). Install [`wasm-opt` from Binaryen](https://github.com/WebAssembly/binaryen/releases) for smaller builds. For unattended runs, install Chrome or set `KEEL_CHROME` to its executable path.
+
 ```sh
-cargo run -p keel-cli -- web build --example sprites          # → target/keel-web/sprites/
-cargo run -p keel-cli -- web serve target/keel-web/sprites    # http://127.0.0.1:8000/
-cargo run -p keel-cli -- web run --example sprites --frames 120 --screenshot target/keel/web.png
+cargo run -p keel-cli -- web run --example sprites \
+  --frames 120 --screenshot target/keel/web.png
+```
+
+`web run` builds the game, launches headless Chrome and saves the capture. The JSON report adds page load, WASM initialization and first-frame timings. Browser console messages go to stderr.
+
+<details>
+<summary><strong>Build, serve or test a specific backend</strong></summary>
+
+```sh
+# Build a static site and print raw, gzip and Brotli sizes.
+cargo run -p keel-cli -- web build --example sprites
+
+# Serve it at http://127.0.0.1:8000/ until stopped with Ctrl+C.
+cargo run -p keel-cli -- web serve target/keel-web/sprites
+```
+
+The output directory contains `index.html`, `game.js` and `game_bg.wasm`. Browser options come from the URL, for example `?frames=60&backend=webgl2`. Game-specific settings read with `keel_app::setting` come from environment variables on desktop and query parameters on the web.
+
+```sh
+cargo run -p keel-cli -- web run --example sprites --backend webgpu
 cargo run -p keel-cli -- web run --example sprites --backend webgl2 --setting KEEL_SPRITES=100000
 ```
 
-`web build` writes `index.html`, `game.js` and `game_bg.wasm` and prints their raw, gzip and brotli sizes as JSON. `web run` builds, opens the page in headless Chrome (`KEEL_CHROME` overrides the binary), and prints the game's report plus page timings: when the HTML arrived, how long the WASM took to download and compile, and when the first frame was shown. Browser console output goes to stderr. In the browser, game options come from the URL: `?frames=60&backend=webgl2`.
+For a WebGPU-only deployment, add `--no-default-features` to `web build`. This removes the fallback, so check your target browsers first.
 
-Size of the `sprites` example (wasm-opt, brotli):
+</details>
 
-| Build | WASM | Download (brotli) |
-|---|---|---|
-| WebGPU + WebGL2 fallback (default) | 2.1 MB | 705 KB |
-| WebGPU only (`--no-default-features`) | 430 KB | 181 KB |
+## How a Keel game works
 
-The WebGL2 fallback brings wgpu-core and naga into the build. Drop it with `--no-default-features` when every target browser has WebGPU.
+Implement [`Game`](crates/keel-app/src/lib.rs) and call `keel_app::launch` from the same entry point on native and web. Start with the [triangle](crates/keel-app/examples/triangle.rs) for a minimal pipeline or [sprites](crates/keel-app/examples/sprites.rs) for a fixed-step simulation with a camera and texture atlas.
 
-## Drawing sprites
+| Method | Responsibility |
+| --- | --- |
+| `new` | Initialize state, create the sprite batch and upload textures. |
+| `update` | Advance gameplay by one fixed step. |
+| `prepare` | Queue sprites in draw order and upload the batch for the current camera. |
+| `render` | Draw only. WebGL2 capture can call this twice for the same frame. |
 
-`SpriteBatch` draws textured, tinted, rotated quads with GPU instancing: one draw call per run of consecutive sprites that share a texture. Put frames in an atlas and push sprites grouped by texture where the draw order allows it.
+<details>
+<summary><strong>Sprite batching example</strong></summary>
 
 ```rust
-// Once: create the batch and upload textures (any PNG colour type).
+// During setup, with the GPU and surface format from Context:
 let mut batch = SpriteBatch::new(gpu, surface_format);
 let hero = batch.add_texture(gpu, &Image::load_png("hero.png")?, Filter::Nearest)?;
 
-// Every frame, in Game::prepare: queue back to front, then upload.
+// In prepare, using the stored batch and texture handle:
 batch.clear();
-batch.push(&Sprite::new(hero, [100.0, 80.0], [32.0, 32.0]).with_pivot([0.5, 0.5]).with_rotation(0.3));
-batch.rect([0.0, 0.0], [320.0, 16.0], Color::rgba(0.0, 0.0, 0.0, 0.5));
+batch.push(&Sprite::new(hero, [100.0, 80.0], [32.0, 32.0])
+    .with_pivot([0.5, 0.5])
+    .with_rotation(0.3));
 batch.prepare(gpu, &Camera2d::screen(width, height));
 
-// In Game::render:
+// In render:
 batch.draw(pass);
 ```
 
-World coordinates have `y` down; `Camera2d::screen` maps one unit to one pixel with `(0, 0)` at the top left, and `Camera2d::new(center, viewport)` with `zoom` shows any world area. Textures are premultiplied on upload, so linear filtering has no dark or coloured fringes.
+`Camera2d::screen` puts the origin at the top left with positive Y pointing down. One unit is one pixel. For a world camera, use `Camera2d::new(center, viewport)` and adjust `zoom`.
 
-Stress test (10 000 sprites by default):
+`SpriteBatch` uses GPU instancing. Consecutive sprites sharing a texture take one draw call. Group frames in an atlas where draw order permits. Keel premultiplies alpha on upload to avoid fringes with linear filtering.
+
+</details>
+
+## Performance
+
+The `sprites` example moves and rotates textured quads. These are **workload-specific measurements**, not predictions for a complete game.
+
+| Sprites | Native frame time | Browser CPU time · WebGPU | Browser CPU time · WebGL2 |
+| ---: | ---: | ---: | ---: |
+| 10,000 | ~0.56 ms | ~1.0 ms | ~1.5 ms |
+| 100,000 | ~3.6 ms | ~12 ms | ~9.3 ms |
+
+Reference hardware: GTX 1060. Native timings include simulation. Browser measurements are CPU time per frame in headless Chrome at 60 Hz, **not** the interval between presented frames. Reproduce the native workload with:
 
 ```sh
 KEEL_SPRITES=100000 cargo run --release -p keel-app --example sprites -- --frames 600 --no-vsync
 ```
 
-On a GTX 1060, 10 000 sprites take about 0.6 ms per frame and 100 000 about 3.6 ms, simulation included.
+| Web build with `wasm-opt` | WASM | Total Brotli download |
+| --- | ---: | ---: |
+| WebGPU + WebGL2 fallback | 2.1 MB | 705 KB |
+| WebGPU only | 430 KB | 181 KB |
 
-## Headless rendering
+### How we'll measure token efficiency
 
-```sh
-cargo run -p keel-render --example offscreen -- target/keel/triangle.png 256
-```
+The unit we care about is **tokens per verified feature**. Divide the tokens spent across all attempts, including failures and retries, by the number of tasks that pass independent acceptance tests. Report success rate alongside cost. A shorter interaction that leaves a broken game is not a win.
 
-Renders a test triangle without a window, saves the PNG and prints one JSON line with the adapter and timings.
+We haven't established comparative savings yet. The [benchmark plan](docs/agent-native-report.md#5-prove-savings-against-other-engines) describes how we'll compare equivalent tasks across Keel, Defold, Phaser and Godot.
 
-Adapter selection follows the wgpu environment variables `WGPU_BACKEND`, `WGPU_ADAPTER_NAME` and `WGPU_POWER_PREF`. On machines without a GPU, use the software Vulkan driver (Mesa lavapipe):
+## Contributing
 
-```sh
-WGPU_ADAPTER_NAME=llvmpipe cargo test
-```
+Start with the [roadmap](docs/roadmap.md) for priorities and [AGENTS.md](AGENTS.md) for engineering and validation rules. Bug reports are most useful with a minimal command, expected result, actual JSON report and, for rendering problems, a capture.
 
-## Stack
-
-- **Rendering:** `wgpu` (WebGPU API over Vulkan, Metal, DX12, GLES; WebGPU or WebGL2 in browsers). Shaders in WGSL.
-- **Windowing and input:** `winit` 0.30 (0.31 is still in beta).
-- **Web:** `wasm-bindgen`, plus `wasm-opt` from binaryen when available.
-
-## Open decisions
-
-- Game logic in Rust only, or embedded Lua (`mlua`) for hot reload.
-
-## Development
+| Crate | Where to work |
+| --- | --- |
+| [`keel-core`](crates/keel-core) | Fixed-step clock. No window, GPU, audio device or OS dependency. |
+| [`keel-render`](crates/keel-render) | `wgpu` rendering, WGSL shaders, cameras, sprite batching and PNG readback. |
+| [`keel-app`](crates/keel-app) | `winit` window, browser canvas, game loop and run reports. |
+| [`keel-cli`](crates/keel-cli) | Web builds, local server and headless Chrome automation. |
 
 ```sh
+cargo fmt --all
+cargo clippy --all-targets -- -D warnings
 cargo test
-cargo clippy --all-targets
-cargo fmt
 ```
-# keel
+
+Include a check that fails without your fix. For visual changes, render offscreen and compare pixels with a tolerance: different GPUs can round interpolated colors differently. See [AGENTS.md](AGENTS.md) for software rendering and browser checks.
+
+## License
+
+Keel is dual-licensed under [MIT](https://opensource.org/license/mit) or [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0), at your option, as declared in [Cargo.toml](Cargo.toml).
