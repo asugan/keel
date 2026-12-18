@@ -63,7 +63,7 @@ impl std::error::Error for AppError {}
 /// presented) and returns what happened.
 ///
 /// With `config.json`, the report is also printed to stdout as one JSON line,
-/// including on failure. Escape closes the window. With `config.replay` the
+/// including on failure. An unbound Escape closes the window. With `config.replay` the
 /// replay's input drives the simulation and keys are ignored; with
 /// `config.record` the run is saved as a replay file when the window closes.
 #[cfg(not(target_arch = "wasm32"))]
@@ -299,6 +299,16 @@ impl<G: Game> Runner<G> {
     /// are in.
     fn window_size(&self) -> [u32; 2] {
         self.window.as_ref().map_or([1, 1], |w| {
+            // Web pointer events use CSS coordinates multiplied by the DPR.
+            // The canvas backing store can have a different pixel density.
+            #[cfg(target_arch = "wasm32")]
+            {
+                use winit::platform::web::WindowExtWebSys;
+                if let Some(canvas) = w.canvas() {
+                    return [canvas.client_width(), canvas.client_height()]
+                        .map(|v| (f64::from(v) * w.scale_factor()).round() as u32);
+                }
+            }
             let size = w.inner_size();
             [size.width, size.height]
         })
@@ -735,7 +745,11 @@ impl<G: Game> ApplicationHandler for Runner<G> {
                         ..
                     },
                 ..
-            } => event_loop.exit(),
+            } if self.replaying
+                || !self.bindings.iter().any(|&(key, _)| key == KeyCode::Escape) =>
+            {
+                event_loop.exit()
+            }
             WindowEvent::KeyboardInput { event, .. } => self.key(&event),
             WindowEvent::CursorMoved { position, .. } if !self.replaying => {
                 let window = self.window_size();

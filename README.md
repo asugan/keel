@@ -92,7 +92,7 @@ It reads both PNGs as RGBA8 and fails with `E407` (exit 1) when a pixel in the r
 | `-v`, `--verbose` | Describe the run on stderr (`keel:` lines: what was loaded, failures, GPU, skipped frames) and show wgpu's warnings. `KEEL_LOG=debug` shows more of wgpu's log. |
 | `--backend NAMES` | Restrict the graphics backends, e.g. `vulkan`, `metal`, `dx12` or `gl`, subject to platform support. |
 
-For adapter selection, Keel also follows `WGPU_BACKEND`, `WGPU_ADAPTER_NAME` and `WGPU_POWER_PREF`. For an interactive run, omit the frame and screenshot options. Press Esc to exit.
+For adapter selection, Keel also follows `WGPU_BACKEND`, `WGPU_ADAPTER_NAME` and `WGPU_POWER_PREF`. For an interactive run, omit the frame and screenshot options. Press Esc to exit a native window unless the game binds Esc to an action. During replay, Esc always exits.
 
 </details>
 
