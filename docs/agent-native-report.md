@@ -267,6 +267,25 @@ The agent added `KILL_BONUS` (default 0, range 0–1000), awarded once every ten
 - `keel bench trace`: 473 s, 26 requests, 39 calls, 4 tool errors, 2 retries. Tokens: 34,912 uncached input + 584,663 cached input + 14,246 output. The bounded service peaked at 1,149 MiB with no swap. Failures: reading a directory, a Rust borrow conflict in `retain_mut`, incomplete loss inputs (E402) and an ambiguous text replacement.
 - For Phase 5, replay this task against the original game with the same acceptance checks. Keep Rust and balance data for now; one corrected borrow error does not justify adding a scripting runtime.
 
+### Phase 5 exit test
+
+**Passed for the Phase 4 maintenance task, 2026-12-18.** Two fresh Pi sessions on `cccef79` started from separate archives of Last Ember `ca7ad3e`. Same model, thinking, disabled integrations, 5 GiB memory limit and 150% CPU quota as Phase 4. A used the original prompt. B appended only this hint:
+
+> Phase 5 CLI: start with keel context score for source and scenario locations. Use keel inspect REPORT [--fields LIST] [--since EARLIER] on saved --fields '*' JSON, keel diagnose CODE for errors, and keel docs replay --example if useful.
+
+| Run | Accepted | Requests / calls | Tool errors / retries | Uncached input | Cache reads | Output | Total | Peak context | Seconds |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Phase 4 | yes | 26 / 39 | 4 / 2 | 34,912 | 584,663 | 14,246 | 633,821 | 34,837 | 473 |
+| A, unchanged prompt | yes | 25 / 40 | 2 / 2 | 49,770 | 839,826 | 13,273 | 902,869 | 49,698 | 353 |
+| B, CLI hint | yes | 23 / 36 | 1 / 1 | 32,276 | 499,651 | 11,096 | 543,023 | 32,210 | 331 |
+
+Both ran `combat` before editing, read no engine source, kept all original checks and scenarios, added one bonus check and passed 11/11 both in-session and independently. The Phase 4 acceptance script passed unchanged for each: 48 state comparisons against the original binary, three invalid balances rejected with E206 and two 844×390 captures with the correct bonus above Restart. No game changes were applied to Last Ember.
+
+- A did not discover the new commands. Total tokens rose 42.4% vs Phase 4. The API page and a broad follow-up search alone returned 14,521 text tokens. B used 14.3% fewer total tokens than Phase 4 and retried once instead of twice. Most of the difference was cache reads. **Pooling both Phase 5 attempts gives 722,946 tokens per accepted change, not a saving.** Runs overlapped with separate warm caches and web builds. One observation per prompt cannot isolate the hint's effect or establish a speedup.
+- B's `keel inspect` returned six requested fields in 67 tokens vs 5,378 for the whole saved report. On the unchanged `level` replay, comparing `level,xp` across ticks 1039 and 1040 took 72 tokens vs 1,576 for both reports. This measures reply size, not a claim that an agent would otherwise read both in full.
+- `keel context score` cost 396 vs 296 for `rg -in --no-heading score src scenarios`, but included checks and dependencies. B still searched again. `keel diagnose E404` returned 114 tokens after a failed verify; the next verify passed, but the trace cannot attribute that to diagnosis. Tool-result text totals were 18,492 / 33,885 / 19,613 (`o200k_base`, no images; do not add to provider usage). No conclusion about the other Phase 5 commands or the original six game-building steps.
+- Production check: rebuilt the unchanged game with `3b4e401` and `cccef79` in the same directory, using the same `keel web build --bin last-ember` CLI, dual backends and `wasm-opt`. Optimized WASM 2,438,435 → 2,438,279 bytes; Brotli total including JS and HTML 877,437 → 877,336 bytes. No growth. Use the paired builds, not the earlier 4.6 capture from another path.
+
 ### Drawing API cost
 
 Phase 3.2 moved camera transforms to the CPU: `Draw` turns each quad into window pixels as it is queued, so a camera change never adds a draw call. Measured with the `sprites` example: 100,000 sprites, 960×540, GTX 1060, release, `--frames 600 --no-vsync`, `frame_cpu` (simulation included), median of three runs, alternating cases. `batch` is the same frame through the example's own `SpriteBatch` (`KEEL_PATH=batch`).

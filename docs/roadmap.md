@@ -2,7 +2,7 @@
 
 [Strategy and measurement targets](agent-native-report.md) · [Current usage](../README.md)
 
-**In progress (Phase 5):** reduce agent context and debugging costs. Use [Last Ember](games/last-ember.md) and the [Phase 4 measurements](agent-native-report.md#phase-47-last-ember) as a baseline.
+**Next (Phase 6):** comparative benchmarks. The [Phase 5 exit test](agent-native-report.md#phase-5-exit-test) found smaller focused reports, not a general reduction in agent cost.
 
 Checked items describe capabilities present in the reviewed working tree. Unchecked items are proposed work or verification still to record. Phase numbers indicate dependencies, not release dates. Close a phase with reproducible evidence, not a demo that needs someone watching it.
 
@@ -79,7 +79,7 @@ Prioritize the most expensive tasks observed in Phase 4. Command names below are
 - [x] [Native debug `--control --ticks N`](../README.md#stepping-a-development-build) steps one paused session over stdin with action and pointer input, JSON state and a total deadline. `mover` at ticks 0 → 60 → 90 replayed with all three checkpoints matching (`da69af95ef3ba4cf` at 90). The release binary rejects `--control` with E101; the module is excluded from wasm.
 - [x] [CLI vs optional MCP and Pi skill](../bench/interfaces/README.md): 10/10 matching CLI and MCP replies. Across five known queries, direct MCP added 236 tokens including schemas and the loaded skill added 206 including instructions. Keep CLI as the default; avoided retries are not measured here.
 
-**Exit:** replay the same tasks from Phase 4 in fresh sessions. Show which tools cut tokens or retries without lowering acceptance rates. Verify that development tooling does not inflate the production web bundle.
+**Exit passed for the Phase 4 bonus task:** [two fresh sessions](agent-native-report.md#phase-5-exit-test), both accepted. With the CLI hint, `inspect` returned 67 tokens instead of a 5,378-token report and the session used one retry vs two in Phase 4. Without the hint, costs rose. Production Brotli download did not grow (877,437 → 877,336 bytes).
 
 ## Phase 6 — Comparative benchmarks
 
