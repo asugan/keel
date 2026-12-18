@@ -171,6 +171,8 @@ struct Runner<G: Game> {
     started: Instant,
     /// The simulation; exists before the window so setup errors come first.
     session: Session<G::Sim>,
+    #[cfg(not(target_arch = "wasm32"))]
+    balance: crate::balance::Watch,
     /// Playing a replay back: keys do not reach the simulation.
     replaying: bool,
     /// Where the run was saved as a replay, once it has been.
@@ -237,6 +239,8 @@ impl<G: Game> Runner<G> {
             config,
             started,
             session,
+            #[cfg(not(target_arch = "wasm32"))]
+            balance: Default::default(),
             replaying: length.is_some(),
             recorded: None,
             end_state: None,
@@ -476,6 +480,10 @@ impl<G: Game> Runner<G> {
             .map_or(0.0, |last| now.duration_since(last).as_secs_f64());
         state.last_frame = Some(now);
 
+        #[cfg(not(target_arch = "wasm32"))]
+        if !self.replaying {
+            self.balance.poll(&self.config, &mut self.session);
+        }
         for _ in 0..state.clock.advance(dt) {
             self.session.step();
             if let Some(audio) = &mut state.audio {

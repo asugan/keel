@@ -90,6 +90,7 @@ impl Code {
     /// `keel image compare`: a PNG that does not decode, images of different
     /// sizes, or a region that is empty or outside the image.
     pub const BAD_IMAGE: Code = Code(312);
+    pub const BAD_BALANCE: Code = Code(313);
 
     /// A replay or scenario checkpoint did not match: the run diverged.
     pub const DIVERGED: Code = Code(401);
@@ -157,6 +158,7 @@ impl Code {
         Self::BAD_SESSION,
         Self::BAD_ASSET,
         Self::BAD_IMAGE,
+        Self::BAD_BALANCE,
         Self::DIVERGED,
         Self::EXPECT_FAILED,
         Self::PANICKED,

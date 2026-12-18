@@ -42,6 +42,8 @@
 //! For the web, build with `keel web build` (see the `keel-cli` crate).
 
 mod audio;
+#[cfg(not(target_arch = "wasm32"))]
+mod balance;
 mod config;
 mod headless;
 #[cfg(not(target_arch = "wasm32"))]

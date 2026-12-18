@@ -14,7 +14,7 @@ use crate::{CompareReport, Config, Game, ScenarioReport, TickReport};
 /// The simulation config for a run: seed and tick rate from `config`, its
 /// content revision, plus each setting `S` declares that is set
 /// (environment variable natively, URL query parameter in a browser; see
-/// [`crate::setting`]).
+/// [`crate::setting`]). This is the base before native `--balance` overrides.
 pub fn sim_config<S: Simulation>(config: &Config) -> SimConfig {
     let mut sim = SimConfig::new(config.seed).with_tick_hz(config.update_hz);
     if let Some(content) = &config.content {
@@ -52,8 +52,11 @@ pub(crate) fn start_session<S: Simulation>(config: &Config) -> Result<Start<S>, 
             return start_replay(path, &read(path, "replay")?, config);
         }
     }
-    let session = Session::new(sim_config::<S>(config))
-        .map_err(|err| Diagnostic::from(err).context("simulation setup failed"))?;
+    let fail = |err: keel_core::SimError| Diagnostic::from(err).context("simulation setup failed");
+    #[cfg(not(target_arch = "wasm32"))]
+    let session = crate::balance::load::<S, _>(config, Session::new, fail)?;
+    #[cfg(target_arch = "wasm32")]
+    let session = Session::new(sim_config::<S>(config)).map_err(fail)?;
     Ok(Start {
         session,
         length: None,
@@ -145,9 +148,8 @@ fn start_scenario<S: Simulation>(
     if override_seed {
         scenario.seed = Some(config.seed);
     }
-    let (session, expectations) = scenario
-        .start::<S>(&sim_config::<S>(config))
-        .map_err(fail)?;
+    let (session, expectations) =
+        crate::balance::load::<S, _>(config, |base| scenario.start::<S>(&base), fail)?;
     Ok(Start {
         session,
         length: Some(scenario.ticks),

@@ -275,6 +275,35 @@ expect 0..=end ticks >= 100
 ";
 
 #[test]
+fn balance_is_a_scenario_default_and_recordings_are_self_contained() {
+    let dir = scratch("balance");
+    let path = dir.join("jump.scenario");
+    let balance = dir.join("game.balance");
+    let replay = dir.join("jump.replay");
+    let run = || {
+        keel_app::run_ticks::<Counter>(&config(&[
+            "--balance",
+            arg(&balance),
+            "--scenario",
+            arg(&path),
+            "--record",
+            arg(&replay),
+        ]))
+    };
+    std::fs::write(&balance, "KEEL_TEST_START=200").unwrap();
+    std::fs::write(&path, SCENARIO).unwrap();
+    assert_eq!(run().settings[0].1, "100");
+    std::fs::write(&path, SCENARIO.replace("setting KEEL_TEST_START 100", "")).unwrap();
+    let report = run();
+    assert_eq!(report.error, None);
+    assert_eq!(report.settings[0].1, "200");
+    std::fs::remove_file(balance).unwrap();
+    let played = keel_app::run_ticks::<Counter>(&config(&["--replay", arg(&replay)]));
+    assert_eq!((played.error, played.checkpoint), (None, report.checkpoint));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn runs_a_scenario_and_reports_its_expectations() {
     let dir = scratch("scenario");
     let path = dir.join("jump.scenario");

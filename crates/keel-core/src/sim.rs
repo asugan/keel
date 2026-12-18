@@ -90,6 +90,18 @@ impl Setup<'_> {
     /// not set. An undeclared name or a value that does not parse makes
     /// [`Session::new`] fail with that error.
     pub fn setting<T: FromStr>(&mut self, name: &str, default: T) -> T {
+        self.setting_checked(name, default, std::any::type_name::<T>(), |_| true)
+    }
+
+    /// Like [`Setup::setting`], but also validate the parsed value. `expected`
+    /// describes the allowed values in diagnostics. Defaults are trusted.
+    pub fn setting_checked<T: FromStr>(
+        &mut self,
+        name: &str,
+        default: T,
+        expected: &'static str,
+        valid: impl FnOnce(&T) -> bool,
+    ) -> T {
         if !self.declared.contains(&name) {
             self.errors.push(SimError::UndeclaredSetting {
                 name: name.into(),
@@ -101,11 +113,11 @@ impl Setup<'_> {
         }
         match self.config.setting(name) {
             None => default,
-            Some(value) => value.parse().unwrap_or_else(|_| {
+            Some(value) => value.parse().ok().filter(valid).unwrap_or_else(|| {
                 self.errors.push(SimError::BadSetting {
                     name: name.into(),
                     value: value.into(),
-                    expected: std::any::type_name::<T>(),
+                    expected,
                 });
                 default
             }),
@@ -346,6 +358,19 @@ impl<S: Simulation> Session<S> {
             session.schedule_pointer(p.tick, p.pointer, p.event)?;
         }
         Ok(session)
+    }
+
+    /// Rebuild a live run with new defaults, including input queued for
+    /// future ticks. Like replay, this cannot reproduce `sim_mut` edits.
+    /// Old checkpoints do not apply to the new configuration.
+    pub fn resimulate(&self, config: SimConfig) -> Result<Self, SimError> {
+        let mut replay = self.replay_with(self.tick, Vec::new());
+        replay.config = config;
+        let mut next = Self::from_replay(&replay)?;
+        next.run(self.tick);
+        next.scheduled.clone_from(&self.scheduled);
+        next.scheduled_pointers.clone_from(&self.scheduled_pointers);
+        Ok(next)
     }
 
     /// The run so far as a [`Replay`]: config, ticks run, every input that

@@ -45,7 +45,12 @@ impl Simulation for Mover {
         Self {
             position: start,
             previous: start,
-            speed: setup.setting("KEEL_SPEED", 90.0),
+            speed: setup.setting_checked(
+                "KEEL_SPEED",
+                90.0_f32,
+                "finite non-negative speed",
+                |v| v.is_finite() && *v >= 0.0,
+            ),
         }
     }
 

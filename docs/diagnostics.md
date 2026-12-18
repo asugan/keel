@@ -65,7 +65,7 @@ Codes never change meaning. Messages may be reworded; match on the code, not the
 | E203 | `DUPLICATE_ACTION` | An action declared twice. |
 | E204 | `UNKNOWN_ACTION` | An action name the simulation does not declare: in a replay or scenario, a key binding or `Session::press`. |
 | E205 | `UNDECLARED_SETTING` | A setting read or passed that `Simulation::SETTINGS` does not declare. |
-| E206 | `BAD_SETTING` | A setting value that does not parse as the type the simulation reads. |
+| E206 | `BAD_SETTING` | A setting value that does not parse as the type the simulation reads or fails `Setup::setting_checked` validation. |
 | E207 | `PAST_TICK` | Input scheduled for a tick that has already run. |
 | E208 | `ZERO_TICK_RATE` | A tick rate of zero. |
 | E209 | `BUILD_FAILED` | `keel web build`: cargo, wasm-bindgen or wasm-opt failed. Compiler errors are on stderr above the line. |
@@ -78,7 +78,7 @@ Codes never change meaning. Messages may be reworded; match on the code, not the
 
 | Code | Name | Meaning |
 | --- | --- | --- |
-| E301 | `READ_FAILED` | A replay, scenario, `--compare` file, `keel verify --file`, image or build output that cannot be read. |
+| E301 | `READ_FAILED` | A replay, scenario, `--balance` or `--compare` file, `keel verify --file`, image or build output that cannot be read. |
 | E302 | `BAD_REPLAY` | A replay that does not parse. The line is named. |
 | E303 | `BAD_SCENARIO` | A scenario that does not parse, or an expectation that cannot be checked (unknown field, a group instead of a field, an incomparable value). |
 | E304 | `CONTENT_MISMATCH` | A replay recorded, or a scenario written, for another content revision than the one loaded. |
@@ -90,6 +90,7 @@ Codes never change meaning. Messages may be reworded; match on the code, not the
 | E310 | `BAD_SESSION` | An agent session log that `keel bench` cannot read as a trace: not JSON lines, no session header, or no session file at all. |
 | E311 | `BAD_ASSET` | An image or sprite sheet the game loads is invalid: a PNG that does not decode or is larger than 2048×2048, JSON that does not parse, or metadata outside the [export contract](asset-pipeline.md): an empty or out-of-bounds rectangle, a rotated or trimmed frame, a missing or zero duration, `meta.image` or `meta.size` not matching the PNG, a clip without a name, named twice, out of range or not played `forward`; or a sound that is not a WAV file Keel plays (compressed, more than two channels, a rate outside 8–192 kHz, a truncated chunk, no samples). The file, line and field are named. |
 | E312 | `BAD_IMAGE` | `keel image compare`: a PNG that does not decode, two images of different sizes, or a `--region` that is empty or reaches outside the image. The file and the sizes or region are named. |
+| E313 | `BAD_BALANCE` | A `--balance` file is empty or a line is not `NAME=VALUE` or repeats a name. Unknown settings and invalid values use E205 and E206. |
 
 ### E4xx — a check failed (exit 1)
 

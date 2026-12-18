@@ -77,6 +77,7 @@ It reads both PNGs as RGBA8 and fails with `E407` (exit 1) when a pixel in the r
 | --- | --- |
 | `--ticks N` | Run exactly N simulation ticks headless (no window, no GPU), print a report and exit. |
 | `--seed N` | Seed the simulation's generator. Defaults to 0. |
+| `--balance PATH` | Load [balance settings](#tune-balance-without-rebuilding) from a native file. Watch it during live play. |
 | `--record PATH` | Write the run's seed, tick rate, settings, content revision, input and state checkpoints to a replay file when it ends, windowed or headless. |
 | `--replay PATH` | Play a replay file back headless and check its checkpoints. Add `--frames N` or `--screenshot` to watch it in a window, or `--ticks N` to stop early or continue past the end. Cannot be combined with `--seed`. |
 | `--scenario PATH` | Run a scenario file headless and check its expectations. Exits with status 1 if one fails. `--seed N` overrides the scenario's seed. Cannot be combined with `--replay`, `--ticks` or `--frames`. |
@@ -283,6 +284,23 @@ cargo run -q -p keel-app --example mover -- --scenario edited.scenario --compare
 ```
 
 In tests, `scenario.run::<Mover>()?` plays a scenario and returns `SimError::ExpectFailed` with the same message. Build scenarios in code with `Scenario::new(ticks).press(0, "right").expect(60, "box.x > 240")`, or read them with `include_str!(…).parse()`. `session.compare(&mut baseline, ticks)` gives the first [`Difference`](crates/keel-core/src/state.rs) between two sessions ([example](crates/keel-core/tests/scenario.rs)). `--scenario` runs headless only. To watch one, add `--record PATH`, then run `--replay PATH --frames N`.
+
+### Tune balance without rebuilding
+
+```sh
+cargo build -p keel-app --example mover
+printf 'KEEL_SPEED=90\n' > /tmp/mover.balance
+target/debug/examples/mover --balance /tmp/mover.balance --scenario crates/keel-app/examples/mover.scenario
+target/debug/examples/mover --balance /tmp/mover.balance --verbose --record /tmp/play.replay
+# In another terminal while the window is open:
+printf 'KEEL_SPEED=130\n' > /tmp/mover.balance
+```
+
+Use one `NAME=VALUE` per line, with names from `Simulation::SETTINGS`. Blank lines and `#` comment lines are ignored. A comment alone resets all overrides. Empty files, duplicates and unknown names are errors. `setup.setting` checks the type; use `setup.setting_checked` for game rules such as finite, non-negative speeds (see `mover.rs`). Edit the file atomically to avoid loading a partial save.
+
+Native runs apply environment settings, then the file, then explicit scenario settings. Headless runs read at startup; `--compare` scenarios also use the file. To compare with old balance, record a baseline first and pass that replay to `--compare`. Replays contain the resolved settings and cannot be overridden with `--balance`.
+
+Live windows poll every 50 ms. Invalid edits report an error once per change and leave play running; invalid startup settings fail the run. A valid edit rebuilds the simulation from tick zero with the same seed and inputs up to the current tick. Positions can jump, and long runs can pause during recomputation. `--verbose` reports the tick and rebuild time. Recordings reproduce the **final** balance for the whole run, not the history of edits.
 
 ### Verify a project
 

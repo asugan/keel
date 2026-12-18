@@ -19,6 +19,8 @@ pub struct Config {
     /// Run exactly this many simulation ticks without a window or GPU,
     /// as fast as possible, and report (see [`crate::run_ticks`]).
     pub ticks: Option<u64>,
+    /// Native NAME=VALUE settings file, watched during live play.
+    pub balance: Option<PathBuf>,
     /// Play back a replay file (see [`keel_core::Replay`]): its seed, tick
     /// rate, settings and input replace the usual ones, and live keys are
     /// ignored. Headless for the replay's length unless `ticks` or `frames`
@@ -82,6 +84,7 @@ impl Config {
             update_hz: 60,
             seed: 0,
             ticks: None,
+            balance: None,
             replay: None,
             record: None,
             scenario: None,
@@ -103,6 +106,7 @@ impl Config {
 Options:
   --ticks N          run N simulation ticks headless (no window, no GPU), report, exit
   --seed N           seed for the simulation (default 0)
+  --balance PATH     load NAME=VALUE settings; watch during live play
   --record PATH      write the run's seed, settings and input to a replay file
   --replay PATH      play a replay file back headless (add --frames N or
                      --screenshot to watch it in a window, --ticks N to
@@ -136,7 +140,7 @@ A failed run prints error[CODE]: message on stderr and its report on stdout
 
 In a browser, the same options come from the page URL without the leading
 dashes, e.g. ?frames=120&screenshot=shot.png&backend=webgl2 (except the
-options that take files: --record, --replay, --scenario and --compare). Upper-case query keys are game settings (see
+options that take files: --balance, --record, --replay, --scenario and --compare). Upper-case query keys are game settings (see
 keel_app::setting).";
 
     /// Whether the run is simulation only, without a window: `--ticks`,
@@ -219,6 +223,7 @@ keel_app::setting).";
                         return Err(bad("--fields needs at least one field name"));
                     }
                 }
+                "--balance" => self.balance = Some(value("--balance")?.into()),
                 "--replay" => self.replay = Some(value("--replay")?.into()),
                 "--scenario" => self.scenario = Some(value("--scenario")?.into()),
                 "--compare" => self.compare = Some(value("--compare")?.into()),
@@ -256,6 +261,9 @@ keel_app::setting).";
                     ));
                 }
             }
+        }
+        if self.balance.is_some() && self.replay.is_some() {
+            return Err(conflict("--balance cannot override --replay settings"));
         }
         if seed_given && self.replay.is_some() {
             return Err(conflict(
@@ -349,11 +357,15 @@ keel_app::setting).";
             ));
         }
         if config.as_ref().is_some_and(|c| {
-            c.record.is_some() || c.replay.is_some() || c.scenario.is_some() || c.compare.is_some()
+            c.balance.is_some()
+                || c.record.is_some()
+                || c.replay.is_some()
+                || c.scenario.is_some()
+                || c.compare.is_some()
         }) {
             return Err(Diagnostic::new(
                 Code::OPTION_CONFLICT,
-                "record, replay, scenario and compare need files; they do not work in a \
+                "balance, record, replay, scenario and compare need files; they do not work in a \
                  browser yet",
             ));
         }
@@ -422,6 +434,7 @@ const OPTIONS: &[&str] = &[
     "--ticks",
     "--seed",
     "--record",
+    "--balance",
     "--replay",
     "--scenario",
     "--compare",

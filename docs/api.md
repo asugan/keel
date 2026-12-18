@@ -24,7 +24,9 @@ impl Simulation for World {
     const SETTINGS: &'static [&'static str] = &["SPEED"]; // SPEED=90 cargo run
 
     fn new(setup: &mut Setup<'_>) -> Self {
-        let speed = setup.setting("SPEED", 60.0);
+        let speed = setup.setting_checked("SPEED", 60.0_f32, "finite positive speed", |v| {
+            v.is_finite() && *v > 0.0
+        });
         Self { x: 0.0, previous: 0.0, hits: 0, speed }
     }
 
@@ -45,6 +47,7 @@ impl Simulation for World {
 }
 ```
 
+- `setup.setting(name, default)` parses a declared `SETTINGS` value; `setting_checked` also checks a predicate. Native `--balance game.balance` loads `SPEED=90` and [watches edits during live play](../README.md#tune-balance-without-rebuilding). Use a scenario to check new values without rebuilding.
 - `Tick`: `index` (from 0), `dt` and `dt32()` (seconds per tick), `time()`, `input`, `rng`, and `play(name)` for a [sound](#sound).
 - `tick.input`: `held(a)`, `pressed(a)` and `released(a)` (this tick only), `axis(negative, positive)` (-1, 0 or 1). Unknown action names panic; declare them in `ACTIONS`. Mouse and touch: see [Pointers](#pointers-mouse-and-touch).
 - `tick.rng` (seeded, the only randomness allowed): `next_f32()` in `0..1`, `range_f32(lo, hi)`, `below(n)`, `chance(p)`, `next_u32()`, `next_u64()`.
