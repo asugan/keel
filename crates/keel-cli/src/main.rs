@@ -67,7 +67,7 @@ keel new PATH     Create a game project in PATH (new or empty) with
 
 keel docs         List game API topics embedded in this build of Keel
   TOPIC                 show a short reference by topic or symbol (camera, Draw::ring)
-  --example             include the corresponding Rust example
+  --example             include the topic's tested example
 
 keel verify       Run the project's required checks, listed in keel.verify
   NAME...               run only these checks

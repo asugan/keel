@@ -94,6 +94,25 @@ assert_eq!(session.state().get("player.x"), Some(&Value::F32(60.0)));
 assert_eq!(session.sim().x, 60.0);
 ```
 
+## Scenarios
+
+<!-- docs: scenario scenarios expect -->
+
+Save the example as `scenarios/walk.scenario` in a `keel new` game. Run `cargo run -q -- --scenario scenarios/walk.scenario`. Start with `keel-scenario 1`; optional `seed N` fixes randomness and `ticks N` sets the run length. `0 +right` presses before the first step; `120 -right` releases after 120 steps. `expect TICKS FIELD OP VALUE` reads state before that tick's input (0 = initial, `end` = final). Check every tick in `A..=B` (inclusive) or `A..B` (excludes B). Use `= != < <= > >=` with numbers, booleans or quoted strings. Append `within T` for absolute tolerance on numeric `=` or `!=`. List fields with `cargo run -q -- --ticks 1 --fields '*'`.
+
+```text
+keel-scenario 1
+# Walk right into the coin, then on to the wall.
+seed 1
+ticks 150
+0 +right
+120 -right
+expect 60 player.x = 200
+expect 0..=75 score = 0
+expect 76 score = 1
+expect end player.x = 314
+```
+
 ## Scenes, prefabs and content references
 
 <!-- docs: scene scenes prefab prefabs waves content -->

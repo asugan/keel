@@ -71,6 +71,37 @@ fn a_new_project_passes_its_own_checks() {
     assert_eq!(verify.status, 0, "{}\n{}", verify.json, verify.stderr);
     let passed: Vec<_> = verify.json["passed"].as_array().unwrap().clone();
     assert_eq!(passed, ["fmt", "clippy", "test", "coin"]);
+
+    let docs = keel(&dir, &["docs", "scenario", "--example"]);
+    assert_eq!(docs.status, 0, "{}", docs.stderr);
+    let example = docs.json["example"].as_str().unwrap();
+    let path = "scenarios/walk.scenario";
+    let run = |text: &str| {
+        std::fs::write(dir.join(path), text).unwrap();
+        Command::new("cargo")
+            .args(["run", "-q", "--", "--scenario", path])
+            .current_dir(&dir)
+            .env("CARGO_TARGET_DIR", tmp().join("new-target"))
+            .output()
+            .unwrap()
+    };
+    let pass = run(example);
+    assert!(
+        pass.status.success(),
+        "{}",
+        String::from_utf8_lossy(&pass.stderr)
+    );
+    let expected = "expect 76 score = 1";
+    let line = example.lines().position(|s| s == expected).unwrap() + 1;
+    let fail = run(&example.replace(expected, "expect 76 score = 0"));
+    assert_eq!(fail.status.code(), Some(1));
+    let stderr = String::from_utf8(fail.stderr).unwrap();
+    assert!(
+        stderr.contains(&format!(
+            "error[E402]: {path}:{line}: expected score = 0 at tick 76, got 1"
+        )),
+        "{stderr}"
+    );
 }
 
 #[test]

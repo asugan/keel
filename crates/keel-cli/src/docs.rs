@@ -10,23 +10,29 @@ struct Topic {
     name: &'static str,
     keys: &'static str,
     summary: &'static str,
-    rust: &'static str,
+    example: &'static str,
+    rust: bool,
 }
 
 // Each marker names a topic and its aliases. Return the first paragraph and
-// the first doctest following it, never an ignored block or the next topic.
+// the first fenced example in that section. Reject untested fence types.
 fn topics() -> impl Iterator<Item = Topic> {
     API.split("<!-- docs: ").skip(1).map(|section| {
         let (keys, body) = section.split_once(" -->").unwrap();
         let summary = body.trim_start().lines().next().unwrap();
-        let (_, block) = body.split_once("```rust").unwrap();
-        let (mode, code) = block.split_once('\n').unwrap();
-        assert!(matches!(mode.trim(), "" | ",no_run"));
+        let (_, block) = body.split_once("\n```").unwrap();
+        let (language, code) = block.split_once('\n').unwrap();
+        let rust = match language.trim() {
+            "rust" | "rust,no_run" => true,
+            "text" => false,
+            other => panic!("unsupported docs example: {other}"),
+        };
         Topic {
             name: keys.split_whitespace().next().unwrap(),
             keys,
             summary,
-            rust: code.split_once("\n```").unwrap().0,
+            example: &code[..=code.find("\n```").unwrap()],
+            rust,
         }
     })
 }
@@ -59,13 +65,17 @@ pub fn command(args: &[&str]) -> Result<Output, Diagnostic> {
             report["topic"] = json!(topic.name);
             report["summary"] = json!(topic.summary);
             if args.len() == 2 {
-                // Hide rustdoc setup just as the rendered reference does.
-                let lines: Vec<_> = topic
-                    .rust
-                    .lines()
-                    .filter(|line| !line.starts_with("# ") && *line != "#")
-                    .collect();
-                report["example"] = json!(lines.join("\n"));
+                report["example"] = if topic.rust {
+                    // Hide rustdoc setup just as the rendered reference does.
+                    let lines: Vec<_> = topic
+                        .example
+                        .lines()
+                        .filter(|line| !line.starts_with("# ") && *line != "#")
+                        .collect();
+                    json!(lines.join("\n"))
+                } else {
+                    json!(topic.example)
+                };
             }
         }
         _ => {

@@ -41,6 +41,30 @@ fn offline_reference_is_short_until_an_example_is_requested() {
 }
 
 #[test]
+fn scenario_is_discoverable_and_preserves_file_comments_and_newlines() {
+    let index = docs(&[], 0);
+    assert!(
+        index["topics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t == "scenario")
+    );
+    let err = docs(&["scenaro"], 2);
+    assert!(
+        err["error"]
+            .as_str()
+            .unwrap()
+            .contains("did you mean \"scenario\"")
+    );
+    let full = docs(&["scenario", "--example"], 0);
+    let file = full["example"].as_str().unwrap();
+    assert!(file.starts_with("keel-scenario 1\n# "));
+    assert!(file.ends_with('\n'));
+    assert!(!file.contains("```") && !file.contains("cargo run"));
+}
+
+#[test]
 fn typos_suggest_a_topic_and_bad_flags_fail() {
     let err = docs(&["camrea"], 2);
     assert_eq!(err["error_code"], "E102");
