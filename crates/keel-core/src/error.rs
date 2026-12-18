@@ -27,6 +27,15 @@ pub enum SimError {
         value: String,
         expected: &'static str,
     },
+    /// `Simulation::SOUNDS` with too many names, an invalid one or one
+    /// declared twice; also a game that loads a sound twice.
+    BadSounds(String),
+    /// A sound name the simulation does not declare.
+    UnknownSound {
+        name: String,
+        declared: String,
+        suggestion: Option<String>,
+    },
     /// Pointer input with a pointer number of [`crate::MAX_POINTERS`] or
     /// more, or a position that is not finite.
     BadPointer(String),
@@ -96,6 +105,8 @@ impl SimError {
             Self::UndeclaredSetting { .. } => Code::UNDECLARED_SETTING,
             Self::BadSetting { .. } => Code::BAD_SETTING,
             Self::BadPointer(_) => Code::BAD_POINTER,
+            Self::BadSounds(_) => Code::BAD_SOUND_NAME,
+            Self::UnknownSound { .. } => Code::UNKNOWN_SOUND,
             Self::PastTick { .. } => Code::PAST_TICK,
             Self::ZeroTickRate => Code::ZERO_TICK_RATE,
             Self::BadReplay { .. } => Code::BAD_REPLAY,
@@ -169,7 +180,16 @@ impl fmt::Display for SimError {
                 value,
                 expected,
             } => write!(f, "setting {name}={value:?} is not a valid {expected}"),
-            Self::BadPointer(message) => f.write_str(message),
+            Self::BadPointer(message) | Self::BadSounds(message) => f.write_str(message),
+            Self::UnknownSound {
+                name,
+                declared,
+                suggestion,
+            } => write!(
+                f,
+                "unknown sound {name:?}{} (declared: {declared})",
+                did_you_mean(suggestion.as_deref())
+            ),
             Self::PastTick { tick, next } => write!(
                 f,
                 "input scheduled for tick {tick}, but the next tick to run is {next}"

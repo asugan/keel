@@ -140,8 +140,8 @@ impl Sprite {
 }
 
 /// Floats per instance: position 2, size 2, pivot 2, rotation (cos, sin) 2,
-/// uv 4, premultiplied colour 4.
-const INSTANCE_FLOATS: usize = 16;
+/// uv 4, premultiplied colour 4, shape 1 (see [`SpriteBatch::push_shape`]).
+const INSTANCE_FLOATS: usize = 17;
 type Instance = [f32; INSTANCE_FLOATS];
 const INSTANCE_BYTES: u64 = (INSTANCE_FLOATS * 4) as u64;
 
@@ -199,12 +199,18 @@ struct Instance {
     @location(3) rotation: vec2<f32>,
     @location(4) uv: vec4<f32>,
     @location(5) color: vec4<f32>,
+    // Below 0: the whole quad. From 0: an ellipse filling the quad, with a
+    // hole of this fraction of its size (0 for none).
+    @location(6) shape: f32,
 };
 
 struct VertexOutput {
     @builtin(position) position: vec4<f32>,
     @location(0) uv: vec2<f32>,
     @location(1) color: vec4<f32>,
+    // The corner, 0..1 across the quad.
+    @location(2) local: vec2<f32>,
+    @location(3) @interpolate(flat) shape: f32,
 };
 
 @vertex
@@ -220,12 +226,22 @@ fn vs_main(@builtin(vertex_index) index: u32, sprite: Instance) -> VertexOutput 
     out.position = vec4<f32>(world * camera.transform.xy + camera.transform.zw, 0.0, 1.0);
     out.uv = mix(sprite.uv.xy, sprite.uv.zw, corner);
     out.color = sprite.color;
+    out.local = corner;
+    out.shape = sprite.shape;
     return out;
 }
 
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
-    return textureSample(sprite_texture, sprite_sampler, in.uv) * in.color;
+    // Distance from the centre, 1 on the ellipse's edge. Edges fade over
+    // one window pixel. Derivatives need uniform control flow, so this
+    // runs for every quad and `select` picks the result.
+    let d = length(in.local * 2.0 - 1.0);
+    let pixel = max(fwidth(d), 1e-4);
+    let outside = clamp((1.0 - d) / pixel + 0.5, 0.0, 1.0);
+    let hole = select(clamp((d - in.shape) / pixel + 0.5, 0.0, 1.0), 1.0, in.shape <= 0.0);
+    let coverage = select(1.0, outside * hole, in.shape >= 0.0);
+    return textureSample(sprite_texture, sprite_sampler, in.uv) * in.color * coverage;
 }
 "#;
 
@@ -300,6 +316,7 @@ impl SpriteBatch {
             3 => Float32x2,
             4 => Float32x4,
             5 => Float32x4,
+            6 => Float32,
         ];
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("keel sprites"),
@@ -490,6 +507,15 @@ impl SpriteBatch {
     /// Queues a sprite on top of those pushed before.
     #[inline]
     pub fn push(&mut self, sprite: &Sprite) {
+        self.push_shape(sprite, -1.0);
+    }
+
+    /// Queues an ellipse that fills `sprite`'s quad, with edges smoothed
+    /// over one window pixel. `hole` is the size of the hole in the middle
+    /// as a fraction of the quad's size: 0 for a solid ellipse, 0.9 for a
+    /// thin ring. Below 0 it is a plain [`push`](Self::push).
+    #[inline]
+    pub fn push_shape(&mut self, sprite: &Sprite, hole: f32) {
         assert!(
             (sprite.texture.index as usize) < self.textures.len(),
             "{:?} does not belong to this SpriteBatch",
@@ -529,6 +555,7 @@ impl SpriteBatch {
             g * a,
             b * a,
             a,
+            hole,
         ]);
     }
 

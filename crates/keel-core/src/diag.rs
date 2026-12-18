@@ -8,8 +8,8 @@
 //! | Codes | Category | Exit |
 //! | --- | --- | ---: |
 //! | `E1xx` | command-line usage | 2 |
-//! | `E2xx` | game definition: actions, settings, asset names, the build | 3 |
-//! | `E3xx` | input files: replays, scenarios, state field names, sprite sheets, `keel.verify`, bench tasks | 3 |
+//! | `E2xx` | game definition: actions, settings, sounds, asset names, the build | 3 |
+//! | `E3xx` | input files: replays, scenarios, state field names, sprite sheets, sounds, `keel.verify`, bench tasks | 3 |
 //! | `E4xx` | a check failed: an expectation, a checkpoint, a panic, acceptance | 1 |
 //! | `E5xx` | environment: display, GPU, time, files, tools, browser, agent | 4 |
 //!
@@ -55,6 +55,13 @@ impl Code {
     /// Pointer input for a pointer number past [`crate::MAX_POINTERS`] or
     /// at a position that is not finite.
     pub const BAD_POINTER: Code = Code(211);
+    /// `Simulation::SOUNDS` with an invalid name, a name declared twice or
+    /// more than [`crate::sound::MAX_SOUNDS`]; or a game that loads a sound
+    /// twice.
+    pub const BAD_SOUND_NAME: Code = Code(212);
+    /// A sound name the simulation does not declare (`tick.play`, a sound
+    /// file, `@sound.NAME`), or a declared sound the game does not load.
+    pub const UNKNOWN_SOUND: Code = Code(213);
 
     /// A replay, scenario or build output that cannot be read.
     pub const READ_FAILED: Code = Code(301);
@@ -76,8 +83,9 @@ impl Code {
     pub const BAD_TASK: Code = Code(309);
     /// An agent session log that cannot be read as a trace.
     pub const BAD_SESSION: Code = Code(310);
-    /// An asset that does not load: an image that does not decode, or a
-    /// sprite sheet whose image or metadata is invalid.
+    /// An asset that does not load: an image that does not decode, a
+    /// sprite sheet whose image or metadata is invalid, or a sound that is
+    /// not a WAV file Keel plays.
     pub const BAD_ASSET: Code = Code(311);
     /// `keel image compare`: a PNG that does not decode, images of different
     /// sizes, or a region that is empty or outside the image.
@@ -135,6 +143,8 @@ impl Code {
         Self::BUILD_FAILED,
         Self::UNKNOWN_ASSET,
         Self::BAD_POINTER,
+        Self::BAD_SOUND_NAME,
+        Self::UNKNOWN_SOUND,
         Self::READ_FAILED,
         Self::BAD_REPLAY,
         Self::BAD_SCENARIO,

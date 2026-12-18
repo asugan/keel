@@ -698,6 +698,7 @@ dependencies = [
  "js-sys",
  "keel-core",
  "keel-render",
+ "libloading",
  "log",
  "pollster",
  "wasm-bindgen",

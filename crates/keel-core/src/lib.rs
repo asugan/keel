@@ -24,6 +24,10 @@
 //! tests, [`geom::nearest`], movement helpers and a [`geom::rotate`] that
 //! gives the same bits on every platform.
 //!
+//! A simulation plays declared sounds by name ([`Tick::play`]); sessions
+//! count them, so tests check sounds without an audio device. [`SoundData`]
+//! reads WAV files and [`Mixer`] mixes them for audio output.
+//!
 //! [`SheetData`] reads and validates sprite sheet metadata (Aseprite's JSON
 //! Array export): frames, durations and named clips, timed in simulation
 //! milliseconds.
@@ -39,6 +43,7 @@ mod rng;
 pub mod scenario;
 pub mod sheet;
 mod sim;
+pub mod sound;
 pub mod state;
 
 pub use clock::FixedClock;
@@ -53,4 +58,5 @@ pub use rng::Rng;
 pub use scenario::{Expectations, Failure, Scenario};
 pub use sheet::{ClipRange, SheetData, SheetFrame};
 pub use sim::{Session, Setup, SimConfig, Simulation, Tick};
+pub use sound::{Mixer, SoundData, Sounds};
 pub use state::{Change, Checkpoint, Difference, Divergence, Inspector, State, Value};

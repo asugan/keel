@@ -10,5 +10,6 @@ wasm-app: cargo clippy -p keel-app --target wasm32-unknown-unknown --lib --examp
 scenario: cargo run -q -p keel-app --example mover -- --scenario crates/keel-app/examples/mover.scenario
 touch: cargo run -q -p keel-app --example mover -- --scenario crates/keel-app/examples/mover-touch.scenario
 mage: cargo run -q -p keel-app --example mage -- --scenario crates/keel-app/examples/mage.scenario
+warning: cargo run -q -p keel-app --example warning -- --scenario crates/keel-app/examples/warning.scenario
 # A project from `keel new` passes its own keel verify (slow after engine changes).
 new-project: cargo test -q -p keel-cli --test new -- --ignored

@@ -1,5 +1,5 @@
-//! The drawing API for game code: [`Draw`] queues rectangles, sprites and
-//! text through a camera, [`Painter`] owns the GPU side and runs once per
+//! The drawing API for game code: [`Draw`] queues rectangles, circles,
+//! sprites and text through a camera, [`Painter`] owns the GPU side and runs once per
 //! frame. `keel-app` drives the painter, so games only see [`Draw`].
 
 use std::fmt::{self, Display, Write as _};
@@ -171,6 +171,39 @@ impl Draw<'_> {
             .with_uv(font::uv(font::WHITE))
             .with_color(color);
         self.sprite(sprite);
+    }
+
+    /// A solid circle of `radius` units around `center`. Its edge is
+    /// smoothed over one window pixel. Nothing is drawn for a radius of 0
+    /// or less.
+    pub fn circle(&mut self, center: [f32; 2], radius: f32, color: Color) {
+        self.ring(center, radius, radius, color);
+    }
+
+    /// A circle outline of `radius` units around `center`, `width` units
+    /// thick, drawn inwards: the ring covers the distances `radius - width`
+    /// to `radius`. A `width` of `radius` or more is a solid
+    /// [`circle`](Self::circle). Edges are smoothed over one window pixel,
+    /// so keep `width` at a window pixel or more. Nothing is drawn for a
+    /// radius or width of 0 or less.
+    ///
+    /// A shrinking ring around a fixed one reads as a countdown without
+    /// colour: `d.ring(at, 28.0, 1.0, red)` stays, and
+    /// `d.ring(at, 28.0 + 40.0 * (1.0 - t), 2.0, red)` closes in as `t` goes
+    /// from 0 to 1.
+    pub fn ring(&mut self, center: [f32; 2], radius: f32, width: f32, color: Color) {
+        if !(radius > 0.0 && width > 0.0) {
+            return;
+        }
+        let size = [radius * 2.0; 2];
+        let mut sprite = Sprite::new(self.painter.font, center, size)
+            .with_pivot([0.5, 0.5])
+            .with_uv(font::uv(font::WHITE))
+            .with_color(color);
+        sprite.position = self.to_window(sprite.position);
+        sprite.size = sprite.size.map(|v| v * self.scale);
+        let hole = (1.0 - width / radius).max(0.0);
+        self.painter.batch.push_shape(&sprite, hole);
     }
 
     /// A textured quad; see [`Sprite`]. Textures come from

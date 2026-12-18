@@ -14,6 +14,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
 
+use crate::audio::Audio;
 use crate::pointer::{Pointers, Source};
 use crate::verbose::note;
 use crate::{Config, Context, Frame, FrameStats, Game, RunReport};
@@ -199,6 +200,8 @@ struct Running<G: Game> {
     surface: WindowSurface,
     painter: Painter,
     game: G,
+    /// Plays what the simulation plays; `None` if the game loads no sounds.
+    audio: Option<Audio>,
     clock: FixedClock,
     frames: u64,
     skipped: u64,
@@ -409,21 +412,29 @@ impl<G: Game> Runner<G> {
             )
         });
         let mut painter = Painter::new(&gpu, surface.format());
-        let game = G::new(
-            &mut Context {
+        let (game, sounds) = crate::new_game::<G>(
+            Context {
                 gpu: Some(&gpu),
                 surface_format: surface.format(),
                 size: surface.size(),
                 painter: Some(&mut painter),
+                sounds: Some(Vec::new()),
             },
             self.session.sim(),
         )?;
+        let audio = Audio::open(&sounds, self.config.mute);
+        if let Some(audio) = &audio {
+            note(&self.config, || {
+                format!("audio: {} sounds, {}", sounds.len(), audio.status())
+            });
+        }
         window.request_redraw();
         self.state = Some(Running {
             gpu,
             surface,
             painter,
             game,
+            audio,
             clock: FixedClock::new(self.session.config().tick_hz, 8),
             frames: 0,
             skipped: 0,
@@ -467,6 +478,9 @@ impl<G: Game> Runner<G> {
 
         for _ in 0..state.clock.advance(dt) {
             self.session.step();
+            if let Some(audio) = &mut state.audio {
+                self.session.sound_indices().for_each(|i| audio.play(i));
+            }
         }
         let frame = Frame {
             sim: self.session.sim(),
@@ -488,6 +502,7 @@ impl<G: Game> Runner<G> {
                     surface_format: state.surface.format(),
                     size,
                     painter: Some(&mut state.painter),
+                    sounds: None,
                 },
                 &frame,
             );
@@ -651,6 +666,8 @@ impl<G: Game> Runner<G> {
             diverged_at: self.session.divergence().map(|d| d.tick),
             state: self.end_state.clone(),
             screenshot: state.screenshot.clone(),
+            audio: state.audio.as_ref().map(Audio::status),
+            sounds_played: state.audio.as_ref().map_or(0, Audio::played),
             error: self.error.clone(),
         })
     }
@@ -692,6 +709,13 @@ impl<G: Game> ApplicationHandler for Runner<G> {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        if let WindowEvent::KeyboardInput { .. }
+        | WindowEvent::MouseInput { .. }
+        | WindowEvent::Touch(_) = event
+            && let Some(audio) = self.state.as_ref().and_then(|s| s.audio.as_ref())
+        {
+            audio.resume();
+        }
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             #[cfg(not(target_arch = "wasm32"))]

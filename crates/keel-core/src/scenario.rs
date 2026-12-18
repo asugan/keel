@@ -27,7 +27,8 @@
 //! input (like a checkpoint). `TICKS` is a tick, `end` (the last), or a range
 //! checked at every tick in it: `A..B` (without `B`) or `A..=B`, where `B`
 //! may be `end`. `FIELD` is a registered field name such as `player.hp`
-//! (see [`crate::state`]). `OP` is `=`, `!=`, `<`, `<=`, `>` or `>=`.
+//! (see [`crate::state`]), or `@sound.NAME`, how often the simulation has
+//! played sound `NAME` so far ([`Session::played`]). `OP` is `=`, `!=`, `<`, `<=`, `>` or `>=`.
 //! `VALUE` is a number, `true`, `false` or a string in double quotes (`\"`,
 //! `\\`, `\n`, `\r` and `\t` escaped). Numbers are read at the field's
 //! precision, so `x = 0.1` holds for an `f32` field set to `0.1`; `within`
@@ -50,6 +51,10 @@ use crate::{
 use crate::{State, Value};
 
 const VERSION: &str = "1";
+
+/// `@sound.NAME` is how often the simulation has played sound `NAME`
+/// (see [`Session::played`]).
+const SOUND_FIELD: &str = "@sound.";
 
 /// A run to check: settings, input by tick and expectations on the state.
 /// Seed and tick rate are optional; without them the runner's apply.
@@ -796,10 +801,21 @@ impl Expectations {
                 message,
             };
             let field = e.condition.field.as_str();
-            let state = session
-                .fields(&[field])
-                .map_err(|err| fail(err.to_string()))?;
-            let actual = value_of(&state, field).map_err(fail)?;
+            let state;
+            let played;
+            let actual = if let Some(sound) = field.strip_prefix(SOUND_FIELD) {
+                played = Value::from(
+                    session
+                        .played(sound)
+                        .map_err(|err| fail(format!("{field}: {err}")))?,
+                );
+                &played
+            } else {
+                state = session
+                    .fields(&[field])
+                    .map_err(|err| fail(err.to_string()))?;
+                value_of(&state, field).map_err(fail)?
+            };
             if !e.condition.holds(actual).map_err(fail)? {
                 *failed = true;
                 self.failures.push(Failure {

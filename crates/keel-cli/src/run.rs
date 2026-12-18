@@ -178,10 +178,14 @@ fn chrome_command(chrome: &Path, args: &RunArgs, profile: &Path, url: &str) -> C
             // WebGPU is still behind a flag on Linux.
             "--enable-unsafe-webgpu",
             "--enable-features=Vulkan",
+            // Nobody presses a key in an automated run; let Web Audio
+            // start anyway so a game's sounds take the real path.
+            "--autoplay-policy=no-user-gesture-required",
         ])
         .arg(format!("--window-size={},{}", w + 40, h + 160));
     if !args.headful {
-        cmd.arg("--headless");
+        // Played, never heard.
+        cmd.args(["--headless", "--mute-audio"]);
         if cfg!(target_os = "linux") {
             // Headless Chrome needs ANGLE on Vulkan to reach the GPU.
             cmd.arg("--use-angle=vulkan");

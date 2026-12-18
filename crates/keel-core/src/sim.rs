@@ -6,6 +6,7 @@ use std::str::FromStr;
 use crate::error::name_list;
 use crate::input::{Action, ActionRef, Actions, Edge, Input, InputState, PointerEvent};
 use crate::replay::{RecordedInput, RecordedPointer, Replay};
+use crate::sound::{SoundLog, Sounds};
 use crate::state::{Change, Checkpoint, Difference, Divergence, Inspector, State, StateHasher};
 use crate::{MAX_POINTERS, Rng, SimError, Value};
 
@@ -120,9 +121,24 @@ pub struct Tick<'a> {
     pub dt: f64,
     pub input: &'a Input,
     pub rng: &'a mut Rng,
+    sounds: &'a mut SoundLog,
 }
 
 impl Tick<'_> {
+    /// Plays the sound `name`, declared in [`Simulation::SOUNDS`], when this
+    /// tick runs in a window: `tick.play("hit")`. Playing is an event, not
+    /// state, so it never changes checkpoints; [`Session::played`] and
+    /// `@sound.hit` in scenarios count the plays. Each call plays it once
+    /// more, on top of what is playing.
+    ///
+    /// # Panics
+    ///
+    /// On an undeclared name, so a typo fails the first test that reaches
+    /// it.
+    pub fn play(&mut self, name: &str) {
+        self.sounds.play(name);
+    }
+
     /// [`Tick::dt`] as `f32`.
     pub fn dt32(&self) -> f32 {
         self.dt as f32
@@ -145,6 +161,11 @@ pub trait Simulation: Sized + 'static {
 
     /// Settings read with [`Setup::setting`], e.g. `&["KEEL_SPRITES"]`.
     const SETTINGS: &'static [&'static str] = &[];
+
+    /// Sounds played with [`Tick::play`], e.g. `&["shot", "hit"]`. The game
+    /// loads a file for each (`ctx.add_sound(sound!("shot"))` in
+    /// `keel-app`).
+    const SOUNDS: &'static [&'static str] = &[];
 
     fn new(setup: &mut Setup<'_>) -> Self;
 
@@ -213,6 +234,7 @@ pub struct Session<S> {
     recorded: Vec<(u64, Action, Edge)>,
     /// Every pointer event that changed the input, in the order applied.
     recorded_pointers: Vec<RecordedPointer>,
+    sounds: SoundLog,
     /// Take a checkpoint when the tick is a multiple of this; 0 for never.
     checkpoint_every: u64,
     /// Checkpoints taken so far, by tick.
@@ -233,6 +255,7 @@ impl<S: Simulation> Session<S> {
             return Err(SimError::ZeroTickRate);
         }
         let actions = Actions::new(S::ACTIONS)?;
+        let sounds = Sounds::new(S::SOUNDS)?;
         if let Some((name, _)) = config
             .settings()
             .find(|(name, _)| !S::SETTINGS.contains(name))
@@ -267,6 +290,7 @@ impl<S: Simulation> Session<S> {
             scheduled_pointers: BTreeMap::new(),
             recorded: Vec::new(),
             recorded_pointers: Vec::new(),
+            sounds: SoundLog::new(sounds),
             checkpoint_every,
             checkpoints: Vec::new(),
             expected: BTreeMap::new(),
@@ -592,6 +616,29 @@ impl<S: Simulation> Session<S> {
         self.actions
     }
 
+    /// The simulation's declared sounds.
+    pub fn sound_names(&self) -> Sounds {
+        self.sounds.sounds
+    }
+
+    /// The sounds the last tick played, in order (a name twice if it played
+    /// twice).
+    pub fn sounds(&self) -> impl Iterator<Item = &'static str> + '_ {
+        let names = self.sounds.sounds.names();
+        self.sounds.tick.iter().map(move |&i| names[usize::from(i)])
+    }
+
+    /// The same as indices into [`Simulation::SOUNDS`].
+    pub fn sound_indices(&self) -> impl Iterator<Item = usize> + '_ {
+        self.sounds.tick.iter().map(|&i| usize::from(i))
+    }
+
+    /// How often sound `name` has played since the session started
+    /// (`@sound.NAME` in scenarios). Fails on an undeclared name.
+    pub fn played(&self, name: &str) -> Result<u64, SimError> {
+        Ok(self.sounds.counts[self.sounds.sounds.get(name)?])
+    }
+
     pub fn rng(&self) -> &Rng {
         &self.rng
     }
@@ -721,11 +768,13 @@ impl<S: Simulation> Session<S> {
         }
         self.input = state;
         let input = Input::new(self.actions, state);
+        self.sounds.tick.clear();
         let mut tick = Tick {
             index,
             dt: self.config.dt(),
             input: &input,
             rng: &mut self.rng,
+            sounds: &mut self.sounds,
         };
         self.sim.step(&mut tick);
         self.tick += 1;

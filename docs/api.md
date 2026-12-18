@@ -45,7 +45,7 @@ impl Simulation for World {
 }
 ```
 
-- `Tick`: `index` (from 0), `dt` and `dt32()` (seconds per tick), `time()`, `input`, `rng`.
+- `Tick`: `index` (from 0), `dt` and `dt32()` (seconds per tick), `time()`, `input`, `rng`, and `play(name)` for a [sound](#sound).
 - `tick.input`: `held(a)`, `pressed(a)` and `released(a)` (this tick only), `axis(negative, positive)` (-1, 0 or 1). Unknown action names panic; declare them in `ACTIONS`. Mouse and touch: see [Pointers](#pointers-mouse-and-touch).
 - `tick.rng` (seeded, the only randomness allowed): `next_f32()` in `0..1`, `range_f32(lo, hi)`, `below(n)`, `chance(p)`, `next_u32()`, `next_u64()`.
 - `Inspector`: `field(name, value)` for numbers, bools and strings, `group(name, |s| …)`, `list(name, items, |s, item| …)` (`enemy.0.x`, …).
@@ -254,11 +254,29 @@ fn view_loads() {
 | `d.camera(Camera2d::new(center, viewport))` | Shows `viewport / zoom` world units around `center` (set `camera.zoom` to zoom). Same rule as `fit`. |
 | `d.visible()` | The window's corners in world units with the current camera, `(top_left, bottom_right)`. |
 | `d.rect(position, size, color)` | A solid rectangle; `position` is its top left corner. |
+| `d.circle(center, radius, color)` | A solid circle. |
+| `d.ring(center, radius, width, color)` | A circle outline `width` thick, drawn inwards from `radius`; a `width` of `radius` or more is a solid circle. |
 | `d.sprite(sprite)` | A textured quad; see [Sprite sheets](#sprite-sheets-and-animation) and [Images](#images). |
 | `d.text(position, text, height, color)` | Text with its top left corner at `position`; returns the size it covers, `[width, height]`. |
 | `d.text_size(text, height)` | That size, without drawing. |
 
-Later calls draw on top. Units are world units: `y` points down and `[0, 0]` is the top left of the area.
+Later calls draw on top. Units are world units: `y` points down and `[0, 0]` is the top left of the area. Circle and ring edges are smoothed over one window pixel, so keep a ring at least a window pixel wide; nothing is drawn for a radius or width of 0 or less. Rectangles, circles and text share one draw call.
+
+A warning that closes in on a fixed outline reads without colour. Store the tick it started in the simulation and derive the rest from simulation time:
+
+```rust
+# use keel_app::{Color, Draw, Frame};
+# pub struct World { pub warning: Option<([f32; 2], u64)> }
+# fn draw(d: &mut Draw<'_>, frame: &Frame<'_, World>) {
+if let Some((center, marked)) = frame.sim.warning {
+    let t = (frame.ms_since(marked) as f32 / 1000.0).min(1.0); // 0 → 1 over a second
+    let red = Color::from_srgb8(0xFF, 0x50, 0x64, 255);
+    d.circle(center, 28.0, Color { a: 0.15, ..red }); // faint fill
+    d.ring(center, 28.0, 1.0, red); // where it strikes
+    d.ring(center, 28.0 + 40.0 * (1.0 - t), 2.0, red); // closes in
+}
+# }
+```
 
 ### Cameras and the HUD
 
@@ -382,6 +400,61 @@ impl Game for View {
   - `.with_color(color)`: multiplies the texture.
 - `frame_at(ticks, ticks_per_frame, count)` is the frame to show `ticks` ticks after an animation started, looping, for frames of equal length without a JSON file. `ticks_per_frame` 0 counts as 1; `count` 0 gives 0.
 - Sprites with the same texture drawn one after another share one draw call; rectangles and text share another.
+
+## Sound
+
+The simulation plays sounds by name; the view loads one WAV file per name. Plays are events, not state: they never change checkpoints, and the session counts them, so tests check sounds without speakers.
+
+```rust
+use keel_app::{Context, Diagnostic, Draw, Frame, Game, Setup, Simulation, Tick, sound};
+
+pub struct World { hp: i32 }
+
+impl Simulation for World {
+    const SOUNDS: &'static [&'static str] = &["mark", "hit"];
+
+    fn new(_: &mut Setup<'_>) -> Self { Self { hp: 100 } }
+
+    fn step(&mut self, tick: &mut Tick<'_>) {
+        if tick.index == 59 {
+            tick.play("mark"); // each call plays it once, on top of what is playing
+        }
+        if tick.index == 119 {
+            self.hp -= 25;
+            tick.play("hit");
+        }
+    }
+}
+
+pub struct View;
+
+impl Game for View {
+    type Sim = World;
+
+    fn new(ctx: &mut Context<'_>, _: &World) -> Result<Self, Diagnostic> {
+        // In a game: sound!("mark"), from assets/sounds/mark.wav.
+        ctx.add_sound(sound!("mark", "examples/assets/sounds").volume(0.4))?; // repeats: quieter
+        ctx.add_sound(sound!("hit", "examples/assets/sounds"))?;
+        Ok(View)
+    }
+
+    fn draw(&mut self, _: &mut Draw<'_>, _: &Frame<'_, World>) {}
+}
+
+# use keel_app::{Session, SimConfig};
+# keel_app::check_game::<View>().unwrap();
+let mut session = Session::<World>::new(SimConfig::new(0)).unwrap();
+session.run(120);
+assert_eq!(session.played("hit"), Ok(1)); // plays so far; session.sounds() is the last tick's
+```
+
+- Declare every sound in `SOUNDS` (names without whitespace, `@` or `.`). `tick.play("hti")` panics with the closest name, like an unknown action.
+- `sound!("hit")` embeds `assets/sounds/hit.wav` (a missing file is a compile error); `sound!("hit", "dir")` takes another directory. `.volume(v)` scales it, 1 as recorded. The file's stem is the name it plays by.
+- `ctx.add_sound(file)?` in `Game::new` checks the file. Every declared name needs a file and every file a declared name, or the run fails at start (and `check_game` in `cargo test`) with `E213`. A file Keel cannot play is `E311`; loading a name twice is `E212`.
+- Files: uncompressed WAV, 8, 16, 24 or 32-bit PCM or 32-bit float, mono or stereo, 8–192 kHz. sfxr, jsfxr, Audacity and `sox` export it; so does Python's `wave` module.
+- Scenarios check counts: `expect 120 @sound.hit = 1` reads how often `hit` played in ticks 0–119. Tests use `session.played(name)` and `session.sounds()`.
+- In a window each tick's sounds play as it runs; a replay plays them again. `--mute` keeps the device closed. The JSON report gives `audio` (what played them, or why nothing did, e.g. `off: could not load ALSA …`) and `sounds_played`. Headless runs (`--ticks`, `--scenario`) open no device.
+- Output: Linux (ALSA, which PipeWire and PulseAudio also serve) and browsers (Web Audio). Browsers start audio at the player's first key press, click or touch; sounds played before that are skipped. macOS and Windows run silently for now (`audio` says so).
 
 ## Colours
 

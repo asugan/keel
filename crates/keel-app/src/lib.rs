@@ -41,6 +41,7 @@
 //!
 //! For the web, build with `keel web build` (see the `keel-cli` crate).
 
+mod audio;
 mod config;
 mod headless;
 #[cfg(not(target_arch = "wasm32"))]
@@ -49,6 +50,7 @@ mod pointer;
 mod report;
 mod runner;
 mod sheet;
+mod sound;
 mod verbose;
 #[cfg(target_arch = "wasm32")]
 mod web;
@@ -58,7 +60,7 @@ pub use headless::{run_headless, run_ticks, sim_config};
 pub use keel_core::{
     Change, Checkpoint, Circle, Code, Diagnostic, Difference, Divergence, Edge, Input, Inspector,
     MAX_POINTERS, Pointer, PointerEvent, Rect, Replay, Rng, Scenario, Session, Setup, SheetData,
-    SimConfig, Simulation, State, Tick, Value, geom,
+    SimConfig, Simulation, SoundData, State, Tick, Value, geom,
 };
 pub use keel_render::{
     Camera2d, Color, Draw, Filter, Gpu, Image, Painter, RenderError, Sprite, SpriteBatch,
@@ -71,6 +73,7 @@ pub use runner::run;
 #[cfg(target_arch = "wasm32")]
 pub use runner::spawn;
 pub use sheet::{Clip, Sheet, SheetFile};
+pub use sound::SoundFile;
 pub use winit::keyboard::KeyCode;
 
 /// `docs/api.md`, whose Rust blocks run as doctests so the API reference
@@ -143,8 +146,8 @@ pub fn setting(name: &str) -> Option<String> {
 }
 
 /// What a game gets when it is created (and, in [`Game::prepare`], before
-/// each frame): images and sprite sheets to load, and the GPU for custom
-/// rendering.
+/// each frame): images, sprite sheets and sounds to load, and the GPU for
+/// custom rendering.
 ///
 /// In [`check_game`] there is no GPU: images are decoded and checked but not
 /// uploaded, and [`gpu`](Self::gpu) panics.
@@ -153,6 +156,8 @@ pub struct Context<'a> {
     surface_format: wgpu::TextureFormat,
     size: (u32, u32),
     painter: Option<&'a mut Painter>,
+    /// Sounds loaded so far; `None` after `Game::new`.
+    sounds: Option<Vec<sound::LoadedSound>>,
 }
 
 /// The largest image, on each side, that every GPU and browser loads.
@@ -202,6 +207,34 @@ impl Context<'_> {
         Ok(Sheet::from_parts(texture, data))
     }
 
+    /// Checks a sound embedded with [`sound!`] and keeps it for the run:
+    /// `ctx.add_sound(sound!("hit"))?` loads `assets/sounds/hit.wav`, played
+    /// whenever the simulation calls `tick.play("hit")`. Load one file for
+    /// each name in `Simulation::SOUNDS`, in [`Game::new`]; a name the
+    /// simulation does not declare, or a declared one left without a file,
+    /// fails the run at start (`E213`, also in [`check_game`]). A file that
+    /// is not a WAV Keel plays is `E311`; loading a name twice is `E212`.
+    pub fn add_sound(&mut self, file: SoundFile) -> Result<(), Diagnostic> {
+        let sound = sound::LoadedSound::load(&file)?;
+        let Some(sounds) = self.sounds.as_mut() else {
+            return Err(Diagnostic::new(
+                Code::BAD_SOUND_NAME,
+                format!(
+                    "{}: load sounds in Game::new, not while drawing",
+                    file.path()
+                ),
+            ));
+        };
+        if sounds.iter().any(|s| s.data.name() == file.name) {
+            return Err(Diagnostic::new(
+                Code::BAD_SOUND_NAME,
+                format!("{}: sound {:?} is loaded twice", file.path(), file.name),
+            ));
+        }
+        sounds.push(sound);
+        Ok(())
+    }
+
     /// Window size in physical pixels.
     pub fn size(&self) -> (u32, u32) {
         self.size
@@ -225,9 +258,10 @@ impl Context<'_> {
 }
 
 /// Creates `G` as a run does at start, without a window or GPU, and returns
-/// the first failure: a key binding to an unknown action, an image or sprite
-/// sheet that does not load, a clip the game asks for that a sheet does not
-/// have. The simulation starts with seed 0 and default settings. Put it in a
+/// the first failure: a key binding to an unknown action, an image, sprite
+/// sheet or sound that does not load, a clip the game asks for that a sheet
+/// does not have, a sound file the simulation does not declare or a
+/// declared sound without a file. The simulation starts with seed 0 and default settings. Put it in a
 /// test so `cargo test` checks the game's assets:
 ///
 /// ```ignore
@@ -247,13 +281,26 @@ pub fn check_game<G: Game>() -> Result<(), Diagnostic> {
             Diagnostic::from(err).context(format_args!("bad key binding {key:?}"))
         })?;
     }
-    let mut ctx = Context {
+    let ctx = Context {
         gpu: None,
         surface_format: wgpu::TextureFormat::Rgba8UnormSrgb,
         size: (1280, 720),
         painter: None,
+        sounds: Some(Vec::new()),
     };
-    G::new(&mut ctx, session.sim()).map(drop)
+    new_game::<G>(ctx, session.sim()).map(drop)
+}
+
+/// Runs [`Game::new`] with `ctx`, then pairs the sounds it loaded with
+/// `Simulation::SOUNDS`, in that order.
+pub(crate) fn new_game<G: Game>(
+    mut ctx: Context<'_>,
+    sim: &G::Sim,
+) -> Result<(G, Vec<sound::LoadedSound>), Diagnostic> {
+    let game = G::new(&mut ctx, sim)?;
+    let loaded = ctx.sounds.take().unwrap_or_default();
+    let sounds = sound::match_declared(<G::Sim as Simulation>::SOUNDS, loaded)?;
+    Ok((game, sounds))
 }
 
 /// The simulation as of a displayed frame.
@@ -324,9 +371,10 @@ pub trait Game: Sized + 'static {
     /// another, up to [`MAX_POINTERS`].
     const POINTER_AREA: Option<[f32; 2]> = None;
 
-    /// Called once the window exists. Load images and sprite sheets here
-    /// ([`Context::add_sheet`], [`Context::add_png`]) and look up the clips
-    /// you draw ([`Sheet::clip`]). An error fails the run at start with its
+    /// Called once the window exists. Load images, sprite sheets and sounds
+    /// here ([`Context::add_sheet`], [`Context::add_png`],
+    /// [`Context::add_sound`]) and look up the clips you draw
+    /// ([`Sheet::clip`]). An error fails the run at start with its
     /// code; [`check_game`] runs this without a GPU.
     fn new(ctx: &mut Context<'_>, sim: &Self::Sim) -> Result<Self, Diagnostic>;
 

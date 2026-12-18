@@ -54,6 +54,12 @@ pub struct RunReport {
     /// CPU time spent in update and render per frame.
     pub frame_cpu: FrameStats,
     pub screenshot: Option<PathBuf>,
+    /// What played the game's sounds (`alsa default, 48000 Hz`, `web
+    /// audio, 48000 Hz`) or why nothing did (`muted (--mute)`, `off: …`).
+    /// `None` for a game that loads no sounds.
+    pub audio: Option<String>,
+    /// Sounds the simulation played during the run.
+    pub sounds_played: u64,
     /// Why the run did not finish normally, if it did not. In JSON:
     /// `"error_code":"E402","error":"message"`.
     pub error: Option<Diagnostic>,
@@ -163,6 +169,10 @@ impl RunReport {
                 path.as_ref().map(|p| p.to_string_lossy()).as_deref(),
             );
         }
+        field(&mut out, "audio");
+        write_opt(&mut out, self.audio.as_deref());
+        field(&mut out, "sounds_played");
+        let _ = write!(out, "{}", self.sounds_played);
         out.push(',');
         write_error(&mut out, self.error.as_ref());
         out.push('}');
@@ -501,6 +511,8 @@ mod tests {
             diverged_at: None,
             state: None,
             screenshot: None,
+            audio: Some("muted (--mute)".into()),
+            sounds_played: 4,
             error: Some(Diagnostic::new(keel_core::Code::TIMED_OUT, "boom")),
         };
         let json = report.to_json();
@@ -511,7 +523,8 @@ mod tests {
             ",\"checkpoint\":\"00000000000000ab\",\"checks\":1,\"diverged_at\":null,\"state\":null,"
         ));
         assert!(json.contains(
-            ",\"replay\":\"in.replay\",\"record\":null,\"screenshot\":null,\"error_code\":\"E505\",\"error\":\"boom\"}"
+            ",\"replay\":\"in.replay\",\"record\":null,\"screenshot\":null,\"audio\":\"muted (--mute)\",\
+             \"sounds_played\":4,\"error_code\":\"E505\",\"error\":\"boom\"}"
         ));
         assert!(!json.contains('\n'));
     }

@@ -62,6 +62,9 @@ pub struct Config {
     /// show wgpu's warnings. `KEEL_LOG=info|debug|trace` shows more of
     /// wgpu's log.
     pub verbose: bool,
+    /// Keep the audio device closed: the simulation still plays sounds
+    /// (the report counts them), nothing is heard.
+    pub mute: bool,
     /// Restrict the GPU backends, e.g. to test the WebGL2 fallback in a
     /// browser that has WebGPU. `None` lets wgpu choose.
     pub backends: Option<wgpu::Backends>,
@@ -90,6 +93,7 @@ impl Config {
             timeout: None,
             json: false,
             verbose: false,
+            mute: false,
             backends: None,
             seed_given: false,
         }
@@ -116,6 +120,7 @@ Options:
   --size WxH         window size in logical pixels (default 960x540); the
                      image size of a --ticks screenshot
   --no-vsync         present as fast as possible
+  --mute             play no sounds in a window (they are still counted)
   --timeout SECS     fail if the frames or ticks are not reached in time
                      (default 30 with --frames)
   --json             print a JSON report line on exit (implied by --frames and --ticks)
@@ -230,6 +235,7 @@ keel_app::setting).";
                     }
                 }
                 "--no-vsync" => self.vsync = false,
+                "--mute" => self.mute = true,
                 "--timeout" => {
                     let secs: f64 = parse(&value("--timeout")?, "--timeout")?;
                     if !(secs > 0.0 && secs.is_finite()) {
@@ -424,6 +430,7 @@ const OPTIONS: &[&str] = &[
     "--screenshot",
     "--size",
     "--no-vsync",
+    "--mute",
     "--timeout",
     "--json",
     "--verbose",

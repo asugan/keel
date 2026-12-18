@@ -1,0 +1,20 @@
+keel-scenario 1
+# Stand still through the first warning, then dodge the second.
+# cargo run -q -p keel-app --example warning -- --scenario crates/keel-app/examples/warning.scenario
+ticks 400
+# The first circle is marked during tick 119 and strikes during tick 179.
+expect 119 @sound.mark = 0
+expect 120 @sound.mark = 1
+expect 120..=179 warning = true
+expect 0..=179 @sound.hit = 0
+expect 180 @sound.hit = 1
+expect 180 player.hp = 75
+expect 180 warning = false
+# The second is marked during tick 239; run right out of it before 299.
+240 +right
+300 -right
+expect 240 @sound.mark = 2
+expect 300..=end player.x > 300
+expect end @sound.hit = 1
+expect end player.hits = 1
+expect end player.hp = 75

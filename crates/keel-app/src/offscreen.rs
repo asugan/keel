@@ -26,7 +26,11 @@ pub(crate) fn screenshot<G: Game>(
     let target = OffscreenTarget::new(&gpu, width, height);
     let mut painter = Painter::new(&gpu, OffscreenTarget::FORMAT);
     let size = (width, height);
-    let mut game = G::new(&mut context(&gpu, &mut painter, size), session.sim())?;
+    let ctx = Context {
+        sounds: Some(Vec::new()),
+        ..context(&gpu, &mut painter, size)
+    };
+    let (mut game, _sounds) = crate::new_game::<G>(ctx, session.sim())?;
     let frame = Frame {
         sim: session.sim(),
         tick: session.tick(),
@@ -63,5 +67,6 @@ fn context<'a>(gpu: &'a Gpu, painter: &'a mut Painter, size: (u32, u32)) -> Cont
         surface_format: OffscreenTarget::FORMAT,
         size,
         painter: Some(painter),
+        sounds: None,
     }
 }

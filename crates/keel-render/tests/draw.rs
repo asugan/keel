@@ -386,3 +386,111 @@ fn an_empty_camera_area_is_refused() {
     let mut painter = painter();
     painter.begin(8, 8).fit([0.0, 10.0]);
 }
+
+/// Linear intensity of an sRGB byte.
+fn linear(c: u8) -> f64 {
+    let c = f64::from(c) / 255.0;
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// Distance from `center` to the centre of pixel `(x, y)`.
+fn distance(center: [f64; 2], x: u32, y: u32) -> f64 {
+    (f64::from(x) + 0.5 - center[0]).hypot(f64::from(y) + 0.5 - center[1])
+}
+
+/// Checks a circle's or ring's pixels: `color` well inside the band
+/// `inner..outer` (pixels from `center`), background well outside it,
+/// only a blend of the two within a pixel of its edges, and the covered
+/// area (in linear light) within 1% of the band's.
+fn assert_band(image: &Image, center: [f64; 2], inner: f64, outer: f64, color: [u8; 4]) {
+    let channel = color.iter().position(|&c| c == 255).unwrap();
+    let mut area = 0.0;
+    for y in 0..image.height() {
+        for x in 0..image.width() {
+            let (px, d) = (image.pixel(x, y), distance(center, x, y));
+            area += linear(px[channel]);
+            if d < outer - 1.0 && d > inner + 1.0 {
+                assert_eq!(px, color, "pixel ({x}, {y}) at distance {d:.2}");
+            } else if d > outer + 1.0 || d < inner - 1.0 {
+                assert_eq!(px, BG, "pixel ({x}, {y}) at distance {d:.2}");
+            } else {
+                let other = (0..3).filter(|&c| c != channel);
+                assert!(other.map(|c| px[c]).all(|c| c == 0), "({x}, {y}): {px:?}");
+            }
+        }
+    }
+    let expected = std::f64::consts::PI * (outer * outer - inner * inner);
+    assert!(
+        (area - expected).abs() < expected * 0.01,
+        "covered {area:.1} pixels, expected {expected:.1}"
+    );
+}
+
+#[test]
+fn circles_are_round_with_one_pixel_edges() {
+    let image = frame(&mut painter(), 64, 64, |d| {
+        d.circle([32.0, 32.0], 20.0, RED_C);
+    });
+    assert_band(&image, [32.0, 32.0], 0.0, 20.0, RED);
+}
+
+#[test]
+fn rings_draw_inwards_from_the_radius() {
+    let image = frame(&mut painter(), 64, 64, |d| {
+        d.ring([30.0, 33.0], 24.0, 6.0, GREEN_C);
+    });
+    assert_band(&image, [30.0, 33.0], 18.0, 24.0, GREEN);
+}
+
+#[test]
+fn rings_follow_the_camera() {
+    // 3 window pixels per unit: a ring of radius 9 and width 2 at (10, 10)
+    // covers 21..27 pixels around (30, 30).
+    let image = frame(&mut painter(), 60, 60, |d| {
+        d.fit([20.0, 20.0]);
+        d.ring([10.0, 10.0], 9.0, 2.0, RED_C);
+    });
+    assert_band(&image, [30.0, 30.0], 21.0, 27.0, RED);
+}
+
+#[test]
+fn circles_blend_in_call_order_and_share_the_draw_call() {
+    let mut painter = painter();
+    let image = frame(&mut painter, 32, 32, |d| {
+        d.rect([0.0, 0.0], [32.0, 32.0], RED_C);
+        d.circle([16.0, 16.0], 10.0, GREEN_C);
+        d.ring([16.0, 16.0], 10.0, 3.0, Color::rgba(0.0, 0.0, 1.0, 0.5));
+        d.text([0.0, 0.0], "A", 8.0, Color::WHITE);
+    });
+    assert_eq!(painter.draw_calls(), 1);
+    assert_eq!(image.pixel(31, 31), RED, "outside the circle");
+    assert_eq!(image.pixel(16, 16), GREEN, "inside the ring's hole");
+    // Half blue over green in linear light: 0.5 green, 0.5 blue.
+    let [r, g, b, _] = image.pixel(16, 24);
+    assert_eq!(r, 0);
+    assert!(g.abs_diff(188) <= 1 && b.abs_diff(188) <= 1, "{g} {b}");
+}
+
+#[test]
+fn a_ring_as_wide_as_its_radius_is_a_circle_and_empty_ones_draw_nothing() {
+    let mut painter = painter();
+    let ring = frame(&mut painter, 32, 32, |d| {
+        d.ring([16.0, 16.0], 10.0, 15.0, RED_C)
+    });
+    let circle = frame(&mut painter, 32, 32, |d| {
+        d.circle([16.0, 16.0], 10.0, RED_C)
+    });
+    assert_eq!(ring.pixels(), circle.pixels());
+    {
+        let mut d = painter.begin(32, 32);
+        d.circle([16.0, 16.0], 0.0, RED_C);
+        d.circle([16.0, 16.0], -3.0, RED_C);
+        d.ring([16.0, 16.0], 10.0, 0.0, RED_C);
+        d.circle([16.0, 16.0], f32::NAN, RED_C);
+    }
+    assert!(painter.is_empty());
+}

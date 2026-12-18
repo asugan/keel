@@ -152,7 +152,7 @@ The project has one scene, a player that walks into a coin. `src/sim.rs` holds t
 
 A game has two parts. The [`Simulation`](crates/keel-core/src/sim.rs) holds state and rules. It advances in fixed ticks, reads named input actions such as `"left"` or `"jump"`, and uses only the seeded generator it is given. It never touches a window or GPU, so it runs headless in tests. The [`Game`](crates/keel-app/src/lib.rs) draws the simulation once per displayed frame and maps keys to actions. Call `keel_app::launch` from the same entry point on native and web.
 
-Start with [mover](crates/keel-app/examples/mover.rs) for input and interpolation, [mage](crates/keel-app/examples/mage.rs) for an animated sprite sheet exported from Aseprite, [sprites](crates/keel-app/examples/sprites.rs) for a stress test with cameras, an atlas and text, or [triangle](crates/keel-app/examples/triangle.rs) for a custom wgpu pipeline.
+Start with [mover](crates/keel-app/examples/mover.rs) for input and interpolation, [mage](crates/keel-app/examples/mage.rs) for an animated sprite sheet exported from Aseprite, [warning](crates/keel-app/examples/warning.rs) for rings and sounds played by the simulation (checked in a scenario with `@sound.hit`), [sprites](crates/keel-app/examples/sprites.rs) for a stress test with cameras, an atlas and text, or [triangle](crates/keel-app/examples/triangle.rs) for a custom wgpu pipeline.
 
 | Item | Responsibility |
 | --- | --- |
@@ -296,6 +296,9 @@ test: cargo test
 wasm-render: cargo clippy -p keel-render --target wasm32-unknown-unknown -- -D warnings
 wasm-app: cargo clippy -p keel-app --target wasm32-unknown-unknown --lib --examples -- -D warnings
 scenario: cargo run -q -p keel-app --example mover -- --scenario crates/keel-app/examples/mover.scenario
+touch: cargo run -q -p keel-app --example mover -- --scenario crates/keel-app/examples/mover-touch.scenario
+mage: cargo run -q -p keel-app --example mage -- --scenario crates/keel-app/examples/mage.scenario
+warning: cargo run -q -p keel-app --example warning -- --scenario crates/keel-app/examples/warning.scenario
 new-project: cargo test -q -p keel-cli --test new -- --ignored
 ```
 
@@ -343,10 +346,11 @@ d.fit([320.0, 180.0]); // the whole area, as large as fits
 d.sprite(Sprite::new(hero, [100.0, 80.0], [32.0, 32.0])
     .with_pivot([0.5, 0.5])
     .with_rotation(0.3));
+d.ring(boss_target, 28.0, 1.0, Color::WHITE); // a circle outline; d.circle fills
 d.text([4.0, 4.0], format_args!("SCORE {}", score), 8.0, Color::WHITE);
 ```
 
-Positive Y points down. A camera keeps the aspect ratio and shows more world where the window has room to spare. Everything is drawn in call order with GPU instancing: consecutive sprites sharing a texture take one draw call, and rectangles and text share one. Keel premultiplies alpha on upload to avoid fringes with linear filtering. See [docs/api.md](docs/api.md).
+Positive Y points down. A camera keeps the aspect ratio and shows more world where the window has room to spare. Everything is drawn in call order with GPU instancing: consecutive sprites sharing a texture take one draw call, and rectangles, circles and text share one. Keel premultiplies alpha on upload to avoid fringes with linear filtering. See [docs/api.md](docs/api.md).
 
 </details>
 

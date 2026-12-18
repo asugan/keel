@@ -26,6 +26,7 @@ Create `target/` first if you have not built Keel yet. The tools use the locked 
 | `winit` | Apache-2.0 | Window and event handling |
 | `dpi` | Apache-2.0 AND MIT | Review both `LICENSE` and `LICENSE-LIBM-MIT` |
 | `wasm-bindgen`, `web-time` | MIT OR Apache-2.0 | Web support; also check generated bindings |
+| `libloading` | ISC | Linux audio: loads the system's ALSA library (`libasound.so.2`, LGPL-2.1) at run time; Keel neither links nor ships it |
 | `brotli` | BSD-3-Clause AND MIT | CLI compression, not automatically part of a web game |
 
 For each release, compare the inventory to what the target actually ships. A workspace scan can include build tools and other platforms and miss files outside Cargo. Check upstream `LICENSE*`, `COPYING*`, `NOTICE*`, copyright headers and bundled code at the exact shipped versions. Include all applicable notices in the distribution.

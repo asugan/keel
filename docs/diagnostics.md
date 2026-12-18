@@ -71,6 +71,8 @@ Codes never change meaning. Messages may be reworded; match on the code, not the
 | E209 | `BUILD_FAILED` | `keel web build`: cargo, wasm-bindgen or wasm-opt failed. Compiler errors are on stderr above the line. |
 | E210 | `UNKNOWN_ASSET` | The game asks a sprite sheet for a clip it does not have (`sheet.clip("running")`). The message names the sheet's file, suggests the closest clip and lists them all. |
 | E211 | `BAD_POINTER` | Pointer input in code for pointer number 4 or more (`keel_core::MAX_POINTERS`), or at a position that is not finite (`session.pointer_down(9, …)`). Pointers in replay and scenario files are checked as they are read (`E302`, `E303`). |
+| E212 | `BAD_SOUND_NAME` | `Simulation::SOUNDS` with an empty name, one with whitespace, `@` or `.`, a name declared twice or more than 64 names; or a game that loads the same sound twice (`ctx.add_sound`). |
+| E213 | `UNKNOWN_SOUND` | A sound name the simulation does not declare: `tick.play("shoot")` (a panic, reported as `E403` in a run), `@sound.shoot` in a scenario (`E303`), `Session::played`, or a sound file the game loads. Also a declared sound the game loads no file for. The closest declared name is suggested. |
 
 ### E3xx — input files (exit 3)
 
@@ -86,7 +88,7 @@ Codes never change meaning. Messages may be reworded; match on the code, not the
 | E308 | `BAD_VERIFY` | `keel verify` found no `keel.verify` in the current directory or its parents, or the file does not parse. The line is named. |
 | E309 | `BAD_TASK` | A `keel bench` task directory without `prompt.md` or `accept.verify`, with an `accept.verify` or `project` file that does not parse, or whose `setup.patch` (or, for `keel bench check`, `reference.patch` or a `wrong-*.patch`) does not apply. `keel bench check` also needs a `reference.patch`. |
 | E310 | `BAD_SESSION` | An agent session log that `keel bench` cannot read as a trace: not JSON lines, no session header, or no session file at all. |
-| E311 | `BAD_ASSET` | An image or sprite sheet the game loads is invalid: a PNG that does not decode or is larger than 2048×2048, JSON that does not parse, or metadata outside the [export contract](asset-pipeline.md): an empty or out-of-bounds rectangle, a rotated or trimmed frame, a missing or zero duration, `meta.image` or `meta.size` not matching the PNG, a clip without a name, named twice, out of range or not played `forward`. The file, line and field are named. |
+| E311 | `BAD_ASSET` | An image or sprite sheet the game loads is invalid: a PNG that does not decode or is larger than 2048×2048, JSON that does not parse, or metadata outside the [export contract](asset-pipeline.md): an empty or out-of-bounds rectangle, a rotated or trimmed frame, a missing or zero duration, `meta.image` or `meta.size` not matching the PNG, a clip without a name, named twice, out of range or not played `forward`; or a sound that is not a WAV file Keel plays (compressed, more than two channels, a rate outside 8–192 kHz, a truncated chunk, no samples). The file, line and field are named. |
 | E312 | `BAD_IMAGE` | `keel image compare`: a PNG that does not decode, two images of different sizes, or a `--region` that is empty or reaches outside the image. The file and the sizes or region are named. |
 
 ### E4xx — a check failed (exit 1)

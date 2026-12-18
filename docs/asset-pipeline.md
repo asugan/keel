@@ -1,6 +1,6 @@
-# Sprite sheets
+# Sprite sheets and sounds
 
-How a game gets animated sprites: draw in an editor, export a PNG plus JSON pair, embed it with `sheet!`, look clips up by name. The first fixture is the [Last Ember](games/last-ember.md) mage in the [mage example](../crates/keel-app/examples/mage.rs). Aseprite (and its MCP server) is one way to author sheets, never a build or runtime requirement. The game API is in [api.md](api.md#sprite-sheets-and-animation).
+How a game gets animated sprites and sounds. Sprites: draw in an editor, export a PNG plus JSON pair, embed it with `sheet!`, look clips up by name. The first fixture is the [Last Ember](games/last-ember.md) mage in the [mage example](../crates/keel-app/examples/mage.rs). Aseprite (and its MCP server) is one way to author sheets, never a build or runtime requirement. The game API is in [api.md](api.md#sprite-sheets-and-animation). Sounds are one WAV file per name; see [Sounds](#sounds).
 
 ## Files in the game project
 
@@ -56,6 +56,16 @@ Clips are looked up through the sheet handle a game loads, so there is no global
 
 Loading sheets adds a PNG decoder and the JSON reader to a game's web build: the mage example is 756 KB Brotli against 731 KB for `mover`, which loads no images. Games that load no sheets do not pay for them (`mover` +0.1 KB). The JSON reader is Keel's own (350 lines with comments), so it names lines in diagnostics and adds no dependency.
 
+## Sounds
+
+```text
+assets/sounds/hit.wav      one file per name in Simulation::SOUNDS
+```
+
+A sound is one WAV file whose stem is the name the simulation plays (`tick.play("hit")`), embedded with `sound!("hit")` and loaded with `ctx.add_sound(...)` in `Game::new` ([api.md](api.md#sound)). Keel reads uncompressed PCM (8, 16, 24 or 32-bit) and 32-bit float, mono or stereo, at 8–192 kHz; compressed formats are refused with `E311`. Keep short effects at 22.05 or 44.1 kHz mono: a quarter second at 22.05 kHz is 11 KB. Any tool that writes plain WAV works (sfxr or jsfxr for game effects, Audacity, `sox`, a script with Python's `wave` module); the [warning example's sounds](../crates/keel-app/examples/art/sounds.py) come from such a script, so they can be regenerated. As with images, keep the source and the right to redistribute.
+
+`check_game` (and so `cargo test`) fails when a declared sound has no file or a file has no declared name (`E213`), naming the file and the closest name.
+
 ## Deferred
 
-Packing several sheets into one texture, other playback modes (ping-pong, reverse, repeat counts), per-frame pivots or hitboxes from slices, editor integration and hot reload. If traces show agents inspecting frames by hand, consider a contact-sheet command such as `keel assets preview mage --output mage-preview.png` (Phase 5).
+Packing several sheets into one texture, other playback modes (ping-pong, reverse, repeat counts), per-frame pivots or hitboxes from slices, editor integration and hot reload. If traces show agents inspecting frames by hand, consider a contact-sheet command such as `keel assets preview mage --output mage-preview.png` (Phase 5). For sound: audio output on macOS and Windows, compressed formats and streamed music, per-play volume or panning, and rendering a headless run's sounds to a WAV file for checks.
