@@ -3,6 +3,9 @@
 
 use std::path::Path;
 
+#[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
+mod control;
+
 use keel_core::{Code, Diagnostic, Expectations, Replay, Session, SimConfig, Simulation, State};
 #[cfg(not(target_arch = "wasm32"))]
 use keel_core::{Scenario, SimError};
@@ -393,6 +396,11 @@ fn play<S: Simulation>(
     let scenario_path = config.scenario.as_deref().unwrap_or(Path::new(""));
     let mut difference = baseline.as_ref().and_then(|b| session.difference(b));
     let stepped = catch(|| {
+        #[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
+        if config.control {
+            report.error = control::run(config, &mut session, report, started).err();
+            return;
+        }
         while session.tick() < wanted {
             session.step();
             if let Some(expectations) = &mut expectations
@@ -503,6 +511,13 @@ fn play<S: Simulation>(
             .map_or_else(String::new, |t| format!(", diverged at {t}"));
         format!("{} checkpoints matched{diverged}", report.checks)
     });
+    progress(&session, report);
+    if sane {
+        after(&session, report);
+    }
+}
+
+fn progress<S: Simulation>(session: &Session<S>, report: &mut TickReport) {
     let sim = session.config();
     report.seed = sim.seed;
     report.tick_hz = sim.tick_hz;
@@ -514,7 +529,4 @@ fn play<S: Simulation>(
     report.ticks = session.tick();
     report.inputs = session.inputs_applied() as u64;
     report.sim_seconds = session.time();
-    if sane {
-        after(&session, report);
-    }
 }

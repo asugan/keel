@@ -80,6 +80,7 @@ It reads both PNGs as RGBA8 and fails with `E407` (exit 1) when a pixel in the r
 | Option | Effect |
 | --- | --- |
 | `--ticks N` | Run exactly N simulation ticks headless (no window, no GPU), print a report and exit. |
+| `--control --ticks N` | [Step a live headless session](#stepping-a-development-build) over stdin up to N ticks (native debug builds only). |
 | `--seed N` | Seed the simulation's generator. Defaults to 0. |
 | `--balance PATH` | Load [balance settings](#tune-balance-without-rebuilding) from a native file. Watch it during live play. |
 | `--record PATH` | Write the run's seed, tick rate, settings, content revision, input and state checkpoints to a replay file when it ends, windowed or headless. |
@@ -99,6 +100,19 @@ It reads both PNGs as RGBA8 and fails with `E407` (exit 1) when a pixel in the r
 For adapter selection, Keel also follows `WGPU_BACKEND`, `WGPU_ADAPTER_NAME` and `WGPU_POWER_PREF`. For an interactive run, omit the frame and screenshot options. Press Esc to exit a native window unless the game binds Esc to an action. During replay, Esc always exits.
 
 </details>
+
+### Stepping a development build
+
+Start one paused simulation and choose the next input after reading each result. No window, network listener or second build is needed. For a scripted example:
+
+```sh
+printf 'step 60 +right\nstep 30 -right\n' | cargo run -q -p keel-app --example mover -- \
+  --control --ticks 90 --fields box --record target/keel/walk.replay
+```
+
+Read one JSON line at a time. A report with `"awaiting_input":true` (first at tick 0) invites one line on stdin. `step N` runs N positive ticks, applying optional scenario inputs like `+right`, `-right` or `+pointer@20,30` before the first step. Held inputs persist. `quit`, EOF, reaching the tick budget or completing 256 commands ends the session. The final standard report has no `awaiting_input`; `--record` and `--screenshot` apply at the end. Invalid commands end the run with a diagnostic.
+
+Use a fresh session, not `--replay`, `--scenario`, `--compare` or `--frames`. Limits: 100,000 total ticks, 1,024 bytes per command including newline, `--timeout` 30 seconds by default (maximum 300, including input waits). Drain stdout while driving the game. Only native builds with debug assertions accept `--control`.
 
 ## Run in a browser
 

@@ -19,6 +19,9 @@ pub struct Config {
     /// Run exactly this many simulation ticks without a window or GPU,
     /// as fast as possible, and report (see [`crate::run_ticks`]).
     pub ticks: Option<u64>,
+    /// Step a native development session over stdin, up to `ticks`.
+    #[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
+    pub control: bool,
     /// Native NAME=VALUE settings file, watched during live play.
     pub balance: Option<PathBuf>,
     /// Play back a replay file (see [`keel_core::Replay`]): its seed, tick
@@ -84,6 +87,8 @@ impl Config {
             update_hz: 60,
             seed: 0,
             ticks: None,
+            #[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
+            control: false,
             balance: None,
             replay: None,
             record: None,
@@ -160,6 +165,10 @@ keel_app::setting).";
             Ok(Some(config)) => config,
             Ok(None) => {
                 println!("{}", Self::USAGE);
+                #[cfg(debug_assertions)]
+                println!(
+                    "  --control          step over stdin (step N [+action -action ...] or quit); --ticks sets the limit"
+                );
                 std::process::exit(0);
             }
             Err(err) => {
@@ -200,6 +209,8 @@ keel_app::setting).";
                     }
                     self.frames = Some(n);
                 }
+                #[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
+                "--control" => self.control = true,
                 "--ticks" => {
                     let n: u64 = parse(&value("--ticks")?, "--ticks")?;
                     if n == 0 {
@@ -246,7 +257,10 @@ keel_app::setting).";
                     if !(secs > 0.0 && secs.is_finite()) {
                         return Err(bad("--timeout must be a positive number of seconds"));
                     }
-                    self.timeout = Some(Duration::from_secs_f64(secs));
+                    self.timeout = Some(
+                        Duration::try_from_secs_f64(secs)
+                            .map_err(|_| bad("--timeout is too large"))?,
+                    );
                 }
                 "--json" => self.json = true,
                 "-v" | "--verbose" => self.verbose = true,
@@ -271,6 +285,24 @@ keel_app::setting).";
             ));
         }
         self.seed_given = seed_given;
+        #[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
+        if self.control {
+            if self.ticks.is_none()
+                || self.replay.is_some()
+                || self.scenario.is_some()
+                || self.compare.is_some()
+                || self.frames.is_some()
+            {
+                return Err(conflict(
+                    "--control requires --ticks and cannot play, compare or run windowed",
+                ));
+            }
+            if self.ticks > Some(100_000)
+                || *self.timeout.get_or_insert(Duration::from_secs(30)) > Duration::from_secs(300)
+            {
+                return Err(bad("--control allows at most 100000 ticks and 300 seconds"));
+            }
+        }
         // With --ticks or --scenario a screenshot is drawn offscreen after
         // the run; otherwise it means watching in a window.
         let offscreen = self.ticks.is_some() || self.scenario.is_some();
@@ -431,6 +463,8 @@ fn conflict(message: &str) -> (Code, String) {
 
 /// Every option, for suggestions.
 const OPTIONS: &[&str] = &[
+    #[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
+    "--control",
     "--ticks",
     "--seed",
     "--record",

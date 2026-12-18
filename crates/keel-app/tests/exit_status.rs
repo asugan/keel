@@ -77,6 +77,83 @@ fn run(args: &[&str], env: &[(&str, &str)]) -> Run {
     run
 }
 
+#[cfg(debug_assertions)]
+fn control(dir: &std::path::Path) {
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::Stdio;
+
+    let start = |extra: &[&str]| {
+        Command::new(std::env::current_exe().unwrap())
+            .env(CHILD, "1")
+            .args([
+                "--control",
+                "--ticks",
+                "65",
+                "--fields",
+                "ticks",
+                "--timeout",
+                "5",
+            ])
+            .args(extra)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap()
+    };
+    let path = dir.join("control.replay");
+    let path = path.to_str().unwrap();
+    let mut child = start(&["--record", path]);
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    for (tick, command) in [
+        (0, "step 60 +jump +pointer@2,3"),
+        (60, "step 5 -jump -pointer"),
+    ] {
+        let prompt = lines.next().unwrap().unwrap();
+        assert!(prompt.contains("\"awaiting_input\":true"));
+        assert!(prompt.contains(&format!("\"state\":{{\"ticks\":{tick}}}")));
+        writeln!(child.stdin.as_mut().unwrap(), "{command}").unwrap();
+    }
+    let last = lines.next().unwrap().unwrap();
+    assert!(!last.contains("awaiting_input"));
+    assert!(last.contains("\"ticks\":65,\"inputs\":4"), "{last}");
+    assert!(lines.next().is_none());
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success() && out.stderr.is_empty());
+    let replay = run(&["--replay", path], &[]);
+    assert_eq!(replay.status, 0);
+    let hash = last
+        .split("\"checkpoint\":")
+        .nth(1)
+        .unwrap()
+        .split(',')
+        .next()
+        .unwrap();
+    assert!(replay.stdout.contains(&format!("\"checkpoint\":{hash}")));
+
+    for cmd in ["step 66", "step 0", "eval", &"x".repeat(1025)] {
+        let mut child = start(&[]);
+        writeln!(child.stdin.as_mut().unwrap(), "{cmd}").unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert_eq!(out.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&out.stderr).contains("stdin:1"));
+    }
+    // Keep the pipe open: timeout must not depend on input arriving.
+    let mut child = start(&["--timeout", "0.1"]);
+    let _pipe = child.stdin.take().unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(out.status.code(), Some(4));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("E505"));
+    for args in [
+        vec!["--control"],
+        vec!["--control", "--ticks", "100001"],
+        vec!["--control", "--ticks", "1", "--timeout", "301"],
+        vec!["--control", "--ticks", "1", "--replay", path],
+    ] {
+        assert_eq!(run(&args, &[]).status, 2);
+    }
+}
+
 fn main() {
     if std::env::var_os(CHILD).is_some() {
         keel_app::launch::<View>(Config::new("exit status"));
@@ -89,6 +166,15 @@ fn main() {
         std::fs::write(&path, text).unwrap();
         path.to_str().unwrap().to_string()
     };
+
+    #[cfg(debug_assertions)]
+    control(&dir);
+    #[cfg(not(debug_assertions))]
+    assert!(
+        run(&["--control", "--ticks", "1"], &[])
+            .stderr
+            .contains("E101")
+    );
 
     // Success: no stderr, exit 0.
     let ok = run(&["--ticks", "3"], &[]);
