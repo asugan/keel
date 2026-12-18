@@ -168,6 +168,43 @@ These are proposed targets, not guarantees. Pin hardware, browser, resolution, w
 | Entity query | < 100 tokens |
 | API lookup | < 300 tokens |
 
+### Phase 3.8 measurements
+
+2026-12-18, `df858f6`, Linux, Ryzen 5 1500X, GTX 1060, Rust 1.100.1. These are local measurements of `mover`, not CI thresholds or predictions for Last Ember.
+
+| Operation | Samples | Median | p95 (nearest rank) | Max | Target |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Warm edit and build | 10 | 0.739 s | 0.784 s | 0.784 s | < 2 s |
+| Balance save to reload notice | 31 | 27.62 ms | 52.52 ms | 52.66 ms | < 100 ms |
+| Of that, read, validate and replay | 31 | 0.22 ms | 0.27 ms | 0.29 ms | — |
+
+**Build.** Copy `crates/keel-app/examples/mover.rs` to `probe38.rs` beside it. Warm up with `./dev cargo build -q -p keel-app --example probe38` (2.59 s with dependencies cached, excluded). Change `90.0_f32` to 91 through 100 in turn. Time each command through exit, including systemd startup and linking, then check `target/debug/examples/probe38 --ticks 1 --fields speed` outside the timer. All ten binaries reported the new speed. This measures a game edit, not a library rebuild or an unchanged Cargo invocation.
+
+**Reload.** Run the debug `mover --frames 1000 --balance target/keel/probe.balance --verbose` with `KEEL_SPEED=90` at 960×540, Vulkan, FIFO. After one second, atomically replace the file with speeds 91 through 121. Wait for each `reloaded` stderr line before the next random delay (Python `Random(38).uniform(0.01, 0.09)` seconds). Measure from just before rename until the line arrives, not until presentation. The 50 ms polling interval accounts for most of the wait. Edits landed at ticks 48–188; replay cost later in a long run remains unmeasured.
+
+**Diagnostics.** Count each stream separately, including its trailing newline, with `tiktoken` `o200k_base`. The < 150 token target applies to the human-readable diagnostic, not the full JSON report.
+
+| Debug `mover` input | Code / exit | stderr tokens | stdout JSON tokens |
+| --- | --- | ---: | ---: |
+| `--ticks 1 --fields speeed` (suggests `speed`) | E307 / 3 | 27 | 115 |
+| `--ticks 1 --balance target/keel/probe.balance` (`KEEL_SPEED=NaN`, line 1) | E206 / 3 | 31 | 107 |
+| `--scenario target/keel/probe.scenario` (`keel-scenario 1` then `expect 1 speed = 91`, actual 90) | E402 / 1 | 29 | 162 |
+
+**Web size.** `./dev cargo run -q -p keel-cli -- web build --example mover`, then repeat with `--no-default-features` (wasm-bindgen 0.2.130, wasm-opt 134). The audio change added `libloading` to `keel-app` on Linux only. Both builds of this small game, which loads no sounds or sheets, fit even the preferred 1 MB empty-build budget.
+
+| Backend | Optimized WASM bytes | Brotli WASM bytes | Brotli total incl. JS and HTML |
+| --- | ---: | ---: | ---: |
+| WebGPU + WebGL2 fallback | 2,194,696 | 718,648 | 738,449 B |
+| WebGPU only | 530,221 | 204,874 | 218,974 B |
+
+### Phase 3 exit test
+
+On 2026-12-18 a fresh Pi session (`openai/gpt-6-luna`, `xhigh`) started with `keel new last-light --no-git` outside the workspace at `df858f6`. This was one headless feasibility test, not a repeated benchmark. The agent turned the starter into a timed coin rush with a countdown, a win or loss result and R to restart. Its tool calls showed no engine source reads. It used `keel docs` and the public API and diagnostics pages. Two commands failed: `git status` outside a repository and `keel docs scenario` (no such topic).
+
+- The game passed all nine `keel verify` checks twice, including the original coin scenario. The win screenshot showed the score, remaining time, result and restart key.
+- With seed 1 and `0 +right` for 80 ticks, changing `ROUND_TICKS` from 100 to 50 changed a win to a timeout. The executable's SHA-256 stayed the same. Independent scenarios with seed 0 confirmed a loss at a 75-tick limit and a win at 77, then checked restart after each outcome. These were separate launches, not a live window reload.
+- 404 s, 28 requests, 38 tool calls, 37,806 uncached input + 747,444 cached input + 17,802 output tokens. The bounded systemd service used a warm dependency cache, peaked at 408 MiB and used no swap.
+
 ### Drawing API cost
 
 Phase 3.2 moved camera transforms to the CPU: `Draw` turns each quad into window pixels as it is queued, so a camera change never adds a draw call. Measured with the `sprites` example: 100,000 sprites, 960×540, GTX 1060, release, `--frames 600 --no-vsync`, `frame_cpu` (simulation included), median of three runs, alternating cases. `batch` is the same frame through the example's own `SpriteBatch` (`KEEL_PATH=batch`).
