@@ -1,0 +1,41 @@
+keel-scenario 1
+content waves-1
+ticks 18016
+expect 0 scene = "Title"
+0 +advance
+1 -advance
+expect 1 scene = "Arena"
+expect 2 enemies.0.kind = "skeleton"
+expect 2 enemies.0.hp = 10
+2 +pointer@150,130
+9 -pointer
+expect 3..=10 scene = "Paused"
+expect 2..=11 elapsed = 1
+expect 2..=11 enemies.0.x = 475
+10 +advance
+11 -advance
+expect 11..=18009 scene = "Arena"
+# The first tick of each minute starts a fresh sequence.
+expect 3610 spawned = 60
+expect 3611 spawned = 61
+expect 7210 spawned = 135
+expect 10810 spawned = 235
+expect 14410 spawned = 355
+expect 14411..=14446 spawned = 357
+expect 14411 enemies.30.kind = "golem"
+expect 14411 enemies.31.kind = "bat"
+expect 14411 enemies.32.kind = "ash_king"
+expect 14411 enemies.32.hp = 300
+expect 14447 spawned = 358
+expect 18010..=18012 scene = "Dawn"
+expect 18010..=18012 spawned = 456
+18012 +advance
+18013 -advance
+expect 18013 scene = "Arena"
+expect 18013 enemies.len = 0
+expect 18014 spawned = 1
+18014 +restart
+18015 -restart
+expect 18015 elapsed = 0
+expect 18015 spawned = 0
+expect 18016 enemies.len = 1

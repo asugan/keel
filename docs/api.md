@@ -74,6 +74,14 @@ assert_eq!(session.state().get("player.x"), Some(&Value::F32(60.0)));
 assert_eq!(session.sim().x, 60.0);
 ```
 
+## Scenes, prefabs and content references
+
+Run the [wave preview](../crates/keel-app/examples/waves/main.rs) with `cargo run -p keel-app --example waves`. Enter or a tap starts, pauses or resumes; R restarts. This exercises Last Ember's five-minute spawn schedule without combat.
+
+- Keep a `Scene` enum and a replaceable `Run` in one simulation. Handle transitions on `pressed`, then advance only the arena. Use a run-local tick counter: `tick.index` keeps increasing during pause and across restarts. Keep the final run for the results screen. Restart replaces the run, not the session, input history or RNG stream.
+- Define immutable prefabs and a schedule in a [Rust data module](../crates/keel-app/examples/waves/content.rs). Each wave references prefabs directly (`&[&S, &S, &B]`); a misspelled reference fails compilation. Each spawn copies mutable values like HP and shares immutable attributes like speed. No registry, scene loader or separate file format is required. Changing these tables requires a rebuild; use settings for live tuning.
+- Inspect the scene, clock and instances in spawn order. Use unique stable prefab names, never addresses, in state. Bump `Config::content` when changing the tables and update the [scenario](../crates/keel-app/examples/waves.scenario) to match. Replaying an old content revision fails with `E304`.
+
 ## Collision and geometry
 
 Points and vectors are `[f32; 2]`. `Circle` and `Rect` do hit tests; `geom` has the rest. Use them in simulation code instead of `f32::hypot`, `sin`, `cos` or `atan2`: those come from the platform's maths library and can differ in the last bit between desktop and browser, which breaks replays. Everything here gives the same bits everywhere.

@@ -11,5 +11,6 @@ scenario: cargo run -q -p keel-app --example mover -- --scenario crates/keel-app
 touch: cargo run -q -p keel-app --example mover -- --scenario crates/keel-app/examples/mover-touch.scenario
 mage: cargo run -q -p keel-app --example mage -- --scenario crates/keel-app/examples/mage.scenario
 warning: cargo run -q -p keel-app --example warning -- --scenario crates/keel-app/examples/warning.scenario
+waves: cargo run -q -p keel-app --example waves -- --scenario crates/keel-app/examples/waves.scenario
 # A project from `keel new` passes its own keel verify (slow after engine changes).
 new-project: cargo test -q -p keel-cli --test new -- --ignored
