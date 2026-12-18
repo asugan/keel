@@ -2,7 +2,7 @@
 
 [Strategy and measurement targets](agent-native-report.md) · [Current usage](../README.md)
 
-**Next milestone (Phase 4):** build [Last Ember](games/last-ember.md) outside the engine workspace using Keel's public API. Keep measuring agent costs with [`keel bench`](../bench/README.md) as the tooling grows.
+**Next milestone (Phase 5):** reduce agent context and debugging costs. Use [Last Ember](games/last-ember.md) and the [Phase 4 measurements](agent-native-report.md#phase-47-last-ember) as a baseline.
 
 Checked items describe capabilities present in the reviewed working tree. Unchecked items are proposed work or verification still to record. Phase numbers indicate dependencies, not release dates. Close a phase with reproducible evidence, not a demo that needs someone watching it.
 
@@ -53,19 +53,19 @@ Build the smallest complete loop first: **input → tick → inspect → assert 
 
 **[Last Ember](games/last-ember.md)** is a single-screen, top-down pixel art survival game for desktop and web. As the last fire mage, survive five minutes in one fixed arena. Losing all health ends the run.
 
-- [ ] Build the game outside the engine workspace using only Keel's public interface.
-- [ ] Move with WASD, arrow keys or a virtual joystick. The mage's single weapon automatically fires at the nearest enemy.
-- [ ] Spawn increasingly difficult waves at the arena edges. Include skeletons (standard), bats (fast but fragile), golems (slow but tough) and one boss.
-- [ ] Drop XP crystals on enemy defeat. On each level-up, offer three distinct upgrades drawn using the simulation's seeded RNG from six options: damage, fire rate, movement speed, extra projectile, maximum health and pickup radius.
-- [ ] Include movement, enemies, collisions, score, animation, sound, menu, pause, game over and restart.
-- [ ] Support desktop and touch controls and verify layouts at multiple viewport sizes.
-- [ ] Run deterministic scenarios for combat, leveling up, surviving five minutes, loss and restart; verify the browser build.
-- [ ] Record each engine source lookup, recurring compiler issue, manual intervention and expensive tool response.
-- [ ] Compare the game against the runtime and development budgets in the [report](agent-native-report.md).
+- [x] Build the game outside the engine workspace using only Keel's public interface. `last-ember` at `ca7ad3e` passes all ten checks against Keel `3b4e401`.
+- [x] Move with WASD, arrow keys or a virtual joystick. The mage's single weapon automatically fires at the nearest enemy. The standalone `last-ember` project checks movement, pause and restart in `controls` and `combat`; a unit test checks spawn-order ties, single-hit removal and immunity.
+- [x] Spawn increasingly difficult waves at the arena edges. The standalone `dawn` scenario checks the Ash King joining the fifth wave, dodging its fixed warning and surviving all 456 spawns. Unit tests cover attack cancellation and final-step damage with the boss alive.
+- [x] Drop XP crystals on enemy defeat. On each level-up, offer three distinct upgrades drawn using the simulation's seeded RNG from six options: damage, fire rate, movement speed, extra projectile, maximum health and pickup radius.
+- [x] Include movement, enemies, collisions, score, animation, sound, menu, pause, game over and restart. The standalone `menus`, `loss` and `dawn` scenarios cover Start, Resume and Restart, including frozen results after defeat and victory. Enemy and effect clips follow combat time. `combat`, `level`, `loss` and `dawn` check eight sound cues, including one-shot endings.
+- [x] Support desktop and touch controls and verify layouts at multiple viewport sizes. Last Ember's `tests/browser.cjs` drives Chrome at 1280×720 (keyboard) and 844×390 (touch at DPR 1, 2 and 3) on WebGPU and WebGL2. Fixed high-DPI canvas input and native Escape stealing the pause binding.
+- [x] Run deterministic scenarios for combat, leveling up, surviving five minutes, loss and restart; verify the browser build. All six native scenarios passed. Chrome title captures and checkpoints matched native at ticks 58 (WebGPU) and 62 (WebGL2).
+- [x] Record engine source lookups, compiler issues, manual interventions and expensive tool responses. Browser controls accounted for five of nine failed calls across six sessions.
+- [x] Compare the game against the runtime and development budgets in the [4.7 report](agent-native-report.md#phase-47-last-ember). Opening combat met the web p95 target; project instructions and successful verification output exceeded their token budgets.
 
 **Out of scope:** extra characters, persistent upgrades, shops, inventory, procedural maps, multiplayer, complex pathfinding and ads.
 
-**Exit:** a fresh session can build, play, modify and verify the game without private engine knowledge. Rank remaining friction by measured token cost and failure frequency. Decide whether Rust plus data is sufficient before adding a scripting runtime.
+**Exit passed:** a [fresh session](agent-native-report.md#phase-4-exit-test) built, played, modified and verified an isolated copy without reading engine source. Configurable scoring passed 12/12 checks and 48 independent state comparisons. Keep Rust plus data; prioritize browser checks and bounded context.
 
 ## Phase 5 — Reduce agent context and debugging costs
 

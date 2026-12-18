@@ -205,6 +205,68 @@ On 2026-12-18 a fresh Pi session (`openai/gpt-6-luna`, `xhigh`) started with `ke
 - With seed 1 and `0 +right` for 80 ticks, changing `ROUND_TICKS` from 100 to 50 changed a win to a timeout. The executable's SHA-256 stayed the same. Independent scenarios with seed 0 confirmed a loss at a 75-tick limit and a win at 77, then checked restart after each outcome. These were separate launches, not a live window reload.
 - 404 s, 28 requests, 38 tool calls, 37,806 uncached input + 747,444 cached input + 17,802 output tokens. The bounded systemd service used a warm dependency cache, peaked at 408 MiB and used no swap.
 
+### Phase 4.7: Last Ember
+
+2026-12-18, Keel `3b4e401`, standalone Last Ember `ca7ad3e`, same Linux desktop as 3.8. No gameplay changes for this measurement. The game's README contains the per-step development log.
+
+**Balance and replay.** The first level in `level` (seed 0) came at tick 1,040 (17.33 s). `loss` (seed 0) ended at tick 8,662 with 165 kills; `dawn` (seed 3) survived 18,000 combat ticks plus 16 upgrade steps with 75 HP and 446 kills. These are scripted routes, not a player win rate. Keep the defaults until there is evidence from more routes.
+
+| Debug scenario | Peak enemies (first tick) | Matching replay checks | Median / max wall ms |
+| --- | ---: | ---: | ---: |
+| combat | 1 (1) | 5 | 7.81 / 9.47 |
+| loss | 13 (8,389) | 148 | 207.37 / 252.14 |
+| dawn | 14 (14,022) | 303 | 341.35 / 345.07 |
+
+Run `last-ember --scenario scenarios/NAME.scenario --record NAME.replay`, then `last-ember --replay NAME.replay`. Time ten more scenario launches without recording, including process startup, not Cargo. Even the full win and restart fit the 500 ms basic scenario budget. To reproduce each peak, append `expect 0..=end enemies <= N` to a copy of the scenario: the peak passes and one less gives E402 at the tick shown.
+
+**Web.** Chrome 148.0.7778.178, headed, fresh browser per backend, GTX 1060, 1280×720 DPR 1, optimized dual-backend build, uncompressed files over localhost without throttling. Use `?backend=webgpu&size=1280x720&frames=720&KEEL_REPORT=1` or `webgl2`, with Vulkan and unsafe WebGPU enabled. Poll screenshots for the title pixel from `tests/browser.cjs`, press Enter, confirm the arena pixel and collect `/__keel/report`. One run each, including title and about four seconds of combat, **not** the peak wave or a mobile benchmark.
+
+| Backend | First frame reported / title confirmed by (ms) | Interval p95 / max (ms) | CPU p95 (ms) | Skipped |
+| --- | ---: | ---: | ---: | ---: |
+| WebGPU | 328.1 / 460.6 | 6.9 / 19.4 | 0.4 | 0 |
+| WebGL2 | 485.0 / 702.2 | 7.2 / 23.8 | 0.9 | 1 |
+
+Both passed the 1 s visibility and 16.67 ms p95 targets in this sample, though individual intervals exceeded 16.67 ms. The 4.6 build with embedded art and audio was 877,633 B Brotli (+139,184 B vs dual-backend `mover`), below even the preferred empty-build ceiling. Synthetic sprite throughput and steady-state allocations were not measured here.
+
+**Development.** In a disposable game copy with warm dependencies, change the initial `speed: 88` to 89 through 98. Time `./dev cargo build -q --manifest-path PATH/Cargo.toml --target-dir target` through exit, then verify `--ticks 1 --fields speed` separately. Ten foreground builds: median 0.777 s, max 0.796 s (< 2 s). An earlier background probe stalled for 17.228 s on the last build and its peak-count script failed; the table and build figures use the complete foreground rerun. No data reload measurement: the game declares no settings.
+
+| Complete output (`o200k_base`, including newline) | Tokens | Target |
+| --- | ---: | ---: |
+| Game `AGENTS.md` alone | 723 | < 500 |
+| `keel verify`, 10/10 JSON | 59 | < 50 |
+| `--ticks 1 --fields enemis`, E307 stderr | 71 | < 150 |
+| `--ticks 1 --fields enemies`, JSON | 92 | < 100 |
+| `keel docs camera` / `scenario`, JSON | 92 / 216 | < 300 |
+
+Use the checkout's `target/debug/keel`: the older installed CLI returned E101 for both docs queries. Project instructions and success summaries miss their targets. A single field barely fits; the typo's JSON alone was 158 tokens.
+
+**Agent work, ranked by tool text.** Six interactive Pi sessions, first user request through its answer only, excluding later commit requests. Sum `o200k_base` over each tool result's concatenated text blocks, excluding images and wrappers. Failures count `isError` results, not every failed subcommand. These are different tasks, not repeated trials.
+
+| Step | Tool text tokens | Failed / total calls | Main friction |
+| --- | ---: | ---: | --- |
+| 4.6 browser controls | 25,808 | 5 / 65 | Two dependency probes, three browser failures; DPR mapping and Escape needed engine fixes. |
+| 4.5 art and audio | 18,889 | 2 / 38 | Search and environment probes; missing sheet metadata (E311) and incomplete replay headers (E302). |
+| 4.1 combat | 17,624 | 1 / 37 | Cache path; non-const `Rect::new` (E0015 twice), extra reference in nearest-target closure (E0308). |
+| 4.4 menus | 17,225 | 0 / 36 | Broad searches and view reads. |
+| 4.3 waves | 14,847 | 0 / 43 | Whole simulation read; conditional `mark` field absent outside warning (E307). |
+| 4.2 upgrades | 13,419 | 1 / 30 | Test touch steered before pickup (E303). |
+
+Total: 107,812 tool-text tokens, 9/249 calls flagged, 16 image blocks excluded. Independently, provider usage summed to 259,798 uncached input + 7,070,425 cached input + 48,375 output tokens. Do not add tool text to those totals. All responses ≥3,000 text tokens were game reads or searches: 4.5 symbol search (4,135), 4.3 `sim.rs` (3,471), 4.4 `view.rs` (3,236) and menu search (3,123).
+
+4.1 used the template, public examples and assets; setup changed the generated dependency to a sibling path and shared the build cache. No engine implementation reads through 4.5. In 4.6 the agent searched `keel-app/src` and read the runner, window test and manifest, checked `keel-core/src/input.rs`, CLI web launch code and flags, and winit canvas sizing. It switched to headed Chrome for blank WebGPU input captures. No manual gameplay; the compiler errors did not recur.
+
+Prioritize reproducible browser probes and bounded symbol context over a scripting runtime. Rust plus scenarios covered this game and the independent change below.
+
+### Phase 4 exit test
+
+**Passed, 2026-12-18.** A fresh Pi session (`openai/gpt-6-luna`, `xhigh`, no extensions, skills or MCP) worked on an isolated archive of Last Ember `ca7ad3e` with Keel `3b4e401`, the matching CLI and a shared dependency cache. It built and ran `combat` before editing. The trace shows game files, `keel docs` and the public API and diagnostics pages, no engine source reads. This was a single headless maintenance task, not a comparison between engines.
+
+The agent added `KILL_BONUS` (default 0, range 0–1000), awarded once every ten kills, exposed the cumulative bonus, displayed it on results and cleared it on restart. It added two checks without changing the original scenarios. All 12 checks passed twice, including an independent rerun. The change stayed in the test copy, not the shipped game.
+
+- Independent acceptance used the same modified binary at default, 0, 37 and 1000 with the original `level`, `loss` and `dawn` inputs. At 12 sampled ticks per configuration, every original inspected field except score matched the baseline. Score increased by exactly `floor(kills / 10) * KILL_BONUS`. At 1000, scores at ticks 649/650/651 were 90/1100/1100. Loss and Dawn held at 17,800 and 50,810, then reset. Both 844×390 captures showed the bonus above Restart. Values −1, 1001 and `NaN` failed with E206.
+- `keel bench trace`: 473 s, 26 requests, 39 calls, 4 tool errors, 2 retries. Tokens: 34,912 uncached input + 584,663 cached input + 14,246 output. The bounded service peaked at 1,149 MiB with no swap. Failures: reading a directory, a Rust borrow conflict in `retain_mut`, incomplete loss inputs (E402) and an ambiguous text replacement.
+- For Phase 5, replay this task against the original game with the same acceptance checks. Keep Rust and balance data for now; one corrected borrow error does not justify adding a scripting runtime.
+
 ### Drawing API cost
 
 Phase 3.2 moved camera transforms to the CPU: `Draw` turns each quad into window pixels as it is queued, so a camera change never adds a draw call. Measured with the `sprites` example: 100,000 sprites, 960×540, GTX 1060, release, `--frames 600 --no-vsync`, `frame_cpu` (simulation included), median of three runs, alternating cases. `batch` is the same frame through the example's own `SpriteBatch` (`KEEL_PATH=batch`).
