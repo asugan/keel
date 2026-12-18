@@ -165,7 +165,13 @@ Start with [mover](crates/keel-app/examples/mover.rs) for input and interpolatio
 | `Game::draw` | Read the simulation (`frame.sim`, `frame.lerp` for interpolation) and draw it: `d.clear`, a camera (`d.fit`), then `d.rect`, `d.sprite` and `d.text`. No GPU code. |
 | `Game::prepare`, `render` | Optional, for wgpu pipelines of your own. `render` may run twice for a captured frame, so it must only draw. |
 
-The whole game-facing API, with tested examples, is in [docs/api.md](docs/api.md).
+Look up a topic or symbol offline. `keel docs` embeds [docs/api.md](docs/api.md) from the checkout that built the CLI, not the latest online manual. Use the CLI built from your game's Keel checkout. The JSON includes the workspace version and a short summary; `--example` adds the Rust snippet tested by `keel-app` (with rustdoc setup hidden).
+
+```sh
+keel docs                     # list topics
+keel docs Draw::ring          # short reference
+keel docs camera --example    # camera and HUD
+```
 
 ```sh
 # Exactly 600 ticks (10 simulated seconds) without a window or GPU, then the box's fields:

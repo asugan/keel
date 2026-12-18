@@ -9,6 +9,10 @@ A game has two parts:
 
 ## Simulation
 
+<!-- docs: simulation sim tick setup settings setting_checked balance rng inspector inspect -->
+
+Implement `Simulation::new(setup)`, `step(&mut self, tick)` and `inspect(&self, s)`. Declare `ACTIONS` and `SETTINGS`; use `tick.input`, `tick.dt32()` and `tick.rng` in `step`.
+
 ```rust
 use keel_app::{Inspector, Setup, Simulation, Tick};
 
@@ -53,7 +57,23 @@ impl Simulation for World {
 - `tick.rng` (seeded, the only randomness allowed): `next_f32()` in `0..1`, `range_f32(lo, hi)`, `below(n)`, `chance(p)`, `next_u32()`, `next_u64()`.
 - `Inspector`: `field(name, value)` for numbers, bools and strings, `group(name, |s| …)`, `list(name, items, |s, item| …)` (`enemy.0.x`, …).
 
-Test with a `Session`: input at exact ticks, no window or GPU.
+<!-- docs: input actions axis held pressed released -->
+
+Declare action names in `Simulation::ACTIONS` and map keys in `Game::BINDINGS`. `tick.input.held(name)` stays true while down; `pressed(name)` and `released(name)` report edges. `axis(negative, positive)` combines opposite directions.
+
+```rust
+# use keel_app::Tick;
+# fn control(tick: &Tick<'_>, x: &mut f32, shots: &mut u32) {
+*x += tick.input.axis("left", "right") * 90.0 * tick.dt32();
+if tick.input.pressed("fire") {
+    *shots += 1;
+}
+# }
+```
+
+<!-- docs: session simconfig schedule test tests state edge -->
+
+Test with a `Session`: input at exact ticks, no window or GPU. `session.schedule(tick, action, edge)?` queues input; `session.run(ticks)` advances time; `session.state().get(name)` reads an inspected field.
 
 ```rust
 # use keel_app::{Inspector, Setup, Simulation, Tick};
@@ -76,6 +96,23 @@ assert_eq!(session.sim().x, 60.0);
 
 ## Scenes, prefabs and content references
 
+<!-- docs: scene scenes prefab prefabs waves content -->
+
+Use an enum for scenes and typed Rust data for prefabs. Replace the run on restart; keep it intact on pause. See `crates/keel-app/examples/waves` for the complete game loop.
+
+```rust
+struct Prefab { name: &'static str, hp: u32 }
+const BAT: Prefab = Prefab { name: "bat", hp: 2 };
+struct Run { enemy: &'static Prefab, hp: u32 }
+enum Scene { Arena(Run), Paused(Run) }
+let arena = Scene::Arena(Run { enemy: &BAT, hp: BAT.hp });
+let Scene::Arena(mut run) = arena else { unreachable!() };
+run.hp -= 1;
+let paused = Scene::Paused(run);
+let Scene::Paused(saved) = paused else { unreachable!() };
+assert_eq!((saved.enemy.name, saved.hp), ("bat", 1));
+```
+
 Run the [wave preview](../crates/keel-app/examples/waves/main.rs) with `cargo run -p keel-app --example waves`. Enter or a tap starts, pauses or resumes; R restarts. This exercises Last Ember's five-minute spawn schedule without combat.
 
 - Keep a `Scene` enum and a replaceable `Run` in one simulation. Handle transitions on `pressed`, then advance only the arena. Use a run-local tick counter: `tick.index` keeps increasing during pause and across restarts. Keep the final run for the results screen. Restart replaces the run, not the session, input history or RNG stream.
@@ -84,7 +121,11 @@ Run the [wave preview](../crates/keel-app/examples/waves/main.rs) with `cargo ru
 
 ## Collision and geometry
 
-Points and vectors are `[f32; 2]`. `Circle` and `Rect` do hit tests; `geom` has the rest. Use them in simulation code instead of `f32::hypot`, `sin`, `cos` or `atan2`: those come from the platform's maths library and can differ in the last bit between desktop and browser, which breaks replays. Everything here gives the same bits everywhere.
+<!-- docs: collision circle::new rect::new nearest direction overlaps contains keep_inside -->
+
+Points and vectors are `[f32; 2]`. `Circle::new(center, radius).overlaps(&other)` excludes touching; `contains(point)` includes the edge. `Rect::new(position, size).keep_inside(circle)` returns the corrected center. `geom::nearest(from, items, position)` breaks ties by iteration order.
+
+`Circle` and `Rect` do hit tests; `geom` has the rest. Use them in simulation code instead of `f32::hypot`, `sin`, `cos` or `atan2`: those come from the platform's maths library and can differ in the last bit between desktop and browser, which breaks replays. Everything here gives the same bits everywhere.
 
 ```rust
 use keel_app::{Circle, Rect, geom};
@@ -129,10 +170,27 @@ assert!(Circle::new(player, 18.0).contains([474.0, 118.0]));
 - `Circle::new(center, radius)`: `overlaps(&other)` (distance less than the sum of the radii), `contains(point)` (edge included).
 - `Rect::new(position, size)`, `position` the top left corner like `Draw::rect`: `contains(point)` (top and left edges included, so neighbouring rectangles never share a point), `keep_inside(circle)` (the circle's centre moved inside), `center()`, `max()`.
 - `geom::nearest(from, items, |item| position)`: the nearest item, the first on a tie. Keep lists in spawn order to break ties by spawn order; `enumerate()` first to get the index back.
+
+<!-- docs: geometry geom normalize rotate sin_cos clamp_length move_towards distance distance_squared length -->
+
+Use `geom::normalize(v)` for input, `geom::clamp_length(v, max)` for speed limits and `geom::rotate(v, radians)` for clockwise rotation on screen. `geom::move_towards(from, to, step)` stops at the target.
+
+```rust
+use keel_app::geom;
+
+let heading = geom::normalize([3.0, 4.0]);
+assert_eq!(heading, [0.6, 0.8]);
+assert_eq!(geom::move_towards([0.0, 0.0], [2.0, 0.0], 3.0), [2.0, 0.0]);
+```
+
 - `geom::length(v)`, `distance(a, b)`, `distance_squared(a, b)`, `normalize(v)` (`[0, 0]` stays), `direction(from, to)` (a unit vector), `clamp_length(v, max)` (diagonal input at most 1), `move_towards(from, to, step)` (a chaser that stops on its target).
 - `geom::rotate(v, radians)` (clockwise on screen, e.g. a fan of shots `12f32.to_radians()` apart) and `geom::sin_cos(radians)`.
 
 ## Pointers: mouse and touch
+
+<!-- docs: pointer pointers pointer_area pressed_in mouse touch button -->
+
+Read `tick.input.pointers()` for drags and `tick.input.pressed_in(rect)` for taps. Set `Game::POINTER_AREA` to the world size passed to `d.fit` to enable both.
 
 The mouse (while its left button is down) and each finger are pointers, numbered from 0, at most `MAX_POINTERS` (4) at once. The simulation gets them in its own units: the `Game` declares `const POINTER_AREA: Option<[f32; 2]> = Some([480.0, 270.0]);` and the window maps its pixels the way `d.fit([480.0, 270.0])` draws, bars included, on any screen size and pixel density. Without `POINTER_AREA` the mouse and touches are ignored.
 
@@ -193,6 +251,10 @@ assert!(session.sim().paused);
 - Losing window focus lifts every pointer, as it releases every action.
 
 ## Game
+
+<!-- docs: game view bindings keycode frame context check_game -->
+
+Implement `Game` with `type Sim`, `BINDINGS`, `new(ctx, sim)` and `draw(&mut self, d, frame)`. Load assets in `new`; read `frame.sim` in `draw`. Test loading with `keel_app::check_game::<View>()`.
 
 ```rust,no_run
 # use keel_app::{Setup, Simulation, Tick};
@@ -273,6 +335,10 @@ fn view_loads() {
 
 Later calls draw on top. Units are world units: `y` points down and `[0, 0]` is the top left of the area. Circle and ring edges are smoothed over one window pixel, so keep a ring at least a window pixel wide; nothing is drawn for a radius or width of 0 or less. Rectangles, circles and text share one draw call.
 
+<!-- docs: draw clear rect circle ring color colour from_srgb8 -->
+
+`d.clear(color)`, `d.rect(top_left, size, color)`, `d.circle(center, radius, color)` and `d.ring(center, radius, width, color)` draw in order. Rings extend inward. Use `Color::from_srgb8(r, g, b, a)` with channels from 0 to 255.
+
 A warning that closes in on a fixed outline reads without colour. Store the tick it started in the simulation and derive the rest from simulation time:
 
 ```rust
@@ -290,6 +356,10 @@ if let Some((center, marked)) = frame.sim.warning {
 ```
 
 ### Cameras and the HUD
+
+<!-- docs: camera cameras camera2d hud fit visible -->
+
+`d.camera(Camera2d::new(center, viewport))` follows the world; `d.fit(area)` switches back for the HUD. `d.visible()` returns world corners. `d.text(pos, text, height, color)` draws from the top left; `d.text_size(text, height)` measures it.
 
 - A frame starts with one unit per window pixel, `[0, 0]` at the top left. `fit` and `camera` apply to what is drawn after them; switch cameras freely within a frame.
 - A camera keeps the aspect ratio. The whole requested area is visible and the window shows more world on the sides left over, so `fit([320.0, 180.0])` shows `320×180` at 1280×720 but `320×240` at 800×600 (`visible()` is `([0, -30], [320, 210])`). Nothing is clipped; draw a background rectangle to mark the field. Game rules never depend on the window: keep bounds in the simulation.
@@ -309,11 +379,27 @@ d.text([max[0] - width - 4.0, min[1] + 4.0], score, 8.0, Color::WHITE); // top r
 
 ### Text
 
+<!-- docs: text text_size font -->
+
+`d.text(position, text, height, color)` returns the drawn size. `d.text_size(text, height)` measures without drawing. Both take any `Display` value.
+
+```rust
+# use keel_app::{Color, Draw};
+# fn score_label(d: &mut Draw<'_>, score: u32) {
+let [width, _] = d.text_size(score, 8.0);
+d.text([160.0 - width / 2.0, 4.0], score, 8.0, Color::WHITE);
+# }
+```
+
 - `text` is anything printable: `"GAME OVER"`, a number (`world.score`), or `format_args!("HP {}/{}", hp, max)`, which does not allocate.
 - The built-in 5×8 pixel font covers printable ASCII. Every other character shows as `�`. `\n` starts a new line; there is no wrapping.
 - Each character is `height * 5 / 8` wide; lines are `height` tall. Text is sharpest when `height` is a multiple of 8 window pixels after the camera: 8 with `fit([320.0, 180.0])` in a 1280×720 window is 32 pixels.
 
 ## Sprite sheets and animation
+
+<!-- docs: animation sheet sheets add_sheet clip aseprite ms_since -->
+
+Load `ctx.add_sheet(sheet!("mage"))?` and `sheet.clip("run")?` in `Game::new`. Draw `d.sprite(clip.sprite(frame.ms_since(start_tick), center))` with simulation time in milliseconds.
 
 A sprite sheet is two files in `assets/sprites/`: `mage.png` and `mage.json`, exported together from Aseprite as **JSON Array** with tags (see [asset-pipeline.md](asset-pipeline.md); any tool that writes the same fields works). Each frame has a pixel rectangle and a duration in milliseconds; each tag is a named clip of consecutive frames, played forward and looped.
 
@@ -366,6 +452,10 @@ impl Game for View {
 
 ### Images
 
+<!-- docs: sprite sprites image images png add_png add_texture texture frame_at with_region flip_x -->
+
+Load `ctx.add_png(bytes, Filter::Nearest)?` in `Game::new`. Draw `d.sprite(Sprite::new(texture, top_left, size))`. Use `with_region` for a source rectangle in pixels and `flip_x(true)` to mirror it.
+
 ```rust
 # use keel_app::{Setup, Simulation, Tick};
 # pub struct World { pub player: [f32; 2] }
@@ -413,6 +503,10 @@ impl Game for View {
 - Sprites with the same texture drawn one after another share one draw call; rectangles and text share another.
 
 ## Sound
+
+<!-- docs: sound sounds audio play add_sound wav played -->
+
+Declare `Simulation::SOUNDS`, load each file with `ctx.add_sound(sound!("hit").volume(0.4))?`, then call `tick.play("hit")`. Check counts with `session.played("hit")` or `expect 120 @sound.hit = 1`.
 
 The simulation plays sounds by name; the view loads one WAV file per name. Plays are events, not state: they never change checkpoints, and the session counts them, so tests check sounds without speakers.
 
