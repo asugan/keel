@@ -91,6 +91,8 @@ impl Code {
     /// sizes, or a region that is empty or outside the image.
     pub const BAD_IMAGE: Code = Code(312);
     pub const BAD_BALANCE: Code = Code(313);
+    /// A missing state snapshot, malformed report or incompatible pair for `keel inspect`.
+    pub const BAD_REPORT: Code = Code(314);
 
     /// A replay or scenario checkpoint did not match: the run diverged.
     pub const DIVERGED: Code = Code(401);
@@ -161,6 +163,7 @@ impl Code {
         Self::BAD_ASSET,
         Self::BAD_IMAGE,
         Self::BAD_BALANCE,
+        Self::BAD_REPORT,
         Self::DIVERGED,
         Self::EXPECT_FAILED,
         Self::PANICKED,

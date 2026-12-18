@@ -216,6 +216,18 @@ fn inspect(&self, s: &mut Inspector<'_>) {
 
 `session.state()` returns the fields in that order (`name=value` lines when printed); `select(&["box"])` keeps a group, and `diff` lists what changed between two states. A [`Checkpoint`](crates/keel-core/src/state.rs) hashes the fields, the generator and the held actions. Leave out what is only kept for drawing; what is left out is not compared. A session takes a checkpoint at tick 0 and then once per simulated second. Each costs about 13 ns per field (9 ms for the 700,000 fields of 100,000 sprites).
 
+Inspect saved game reports without rerunning the game. Capture **all** fields in both reports: a checkpoint hash alone cannot recover their values.
+
+```sh
+cargo run -q -p keel-app --example mover -- --ticks 60 --fields '*' > before.json
+cargo run -q -p keel-app --example mover -- --ticks 90 --fields '*' > after.json
+keel inspect after.json                              # scalars, group field counts and list lengths
+keel inspect after.json --fields box.x,box.y         # exact fields or dotted groups
+keel inspect after.json --since before.json --fields box
+```
+
+Use `-` for the current report on stdin. `changes` maps each changed name to `[before, after]`; `null` means absent from that report, including fields excluded at capture. Lists compare by index. Use the same input history: the CLI checks seed, tick rate, content, settings and tick order, not replay ancestry. Success output is under 4 KiB; `omitted` counts rows that didn't fit. Narrow `--fields` or read the original report for large values.
+
 ### Record and replay
 
 Every session records the inputs that changed something. A [`Replay`](crates/keel-core/src/replay.rs) holds the seed, tick rate, settings, content revision, length, those inputs and the checkpoints. Its text form is short enough to read, diff and write by hand. `check` lines are optional, so a hand-written replay can leave them out:
