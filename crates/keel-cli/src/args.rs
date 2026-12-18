@@ -117,8 +117,8 @@ pub struct BenchRunArgs {
     pub task: PathBuf,
     /// The agent program; only pi's command line is supported.
     pub agent: String,
-    pub model: Option<String>,
-    pub thinking: Option<String>,
+    pub model: String,
+    pub thinking: String,
     /// Extra environment for the warm-up, the agent and the acceptance checks.
     pub env: Vec<(String, String)>,
     /// Limit for the agent.
@@ -134,8 +134,8 @@ impl BenchRunArgs {
         let mut bench = Self {
             task: PathBuf::new(),
             agent: "pi".into(),
-            model: None,
-            thinking: None,
+            model: "openai/gpt-6-luna".into(),
+            thinking: "xhigh".into(),
             env: Vec::new(),
             timeout: crate::bench::DEFAULT_TIMEOUT,
             work: None,
@@ -150,8 +150,8 @@ impl BenchRunArgs {
             };
             match arg {
                 "--agent" => bench.agent = value()?.into(),
-                "--model" => bench.model = Some(value()?.into()),
-                "--thinking" => bench.thinking = Some(value()?.into()),
+                "--model" => bench.model = value()?.into(),
+                "--thinking" => bench.thinking = value()?.into(),
                 "--env" => {
                     let v = value()?;
                     let (key, val) = v

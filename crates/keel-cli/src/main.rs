@@ -17,6 +17,8 @@
 
 mod args;
 mod bench;
+#[cfg(target_os = "linux")]
+mod bench_scope;
 mod build;
 mod docs;
 mod image;
@@ -82,8 +84,8 @@ keel verify       Run the project's required checks, listed in keel.verify
 keel bench run TASK   Give an agent (pi) a task in a fresh copy of the
                       project (or a game from keel new), check its result,
                       write trace.json
-  --model PATTERN       the agent's model (pi --model)
-  --thinking LEVEL      the agent's thinking level
+  --model PATTERN       the agent's model (default: openai/gpt-6-luna)
+  --thinking LEVEL      the agent's thinking level (default: xhigh)
   --env KEY=VALUE       environment for the agent and the checks (repeatable)
   --timeout SECS        limit for the agent (default 1800)
   --work DIR            the copy (default: $TMPDIR/keel-bench/TASK; its
@@ -92,6 +94,8 @@ keel bench run TASK   Give an agent (pi) a task in a fresh copy of the
   --out DIR             run directory (default target/keel/bench/TASK/TIME)
   --agent PROGRAM       the pi executable (default pi)
   -v, --verbose         say what runs (keel: lines)
+  Both run and check use one Cargo job. On systemd Linux they share a
+  3 GiB soft / 5 GiB hard memory limit and 256 MiB swap per invocation.
   A task directory holds prompt.md, accept.verify (hidden acceptance checks,
   run from the copy's root afterwards), optionally project (\"keel new NAME\"
   to start from a generated game), setup.patch (applied before the agent
@@ -160,6 +164,20 @@ wasm-bindgen version in Cargo.lock, and optionally wasm-opt (binaryen).";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(target_os = "linux")]
+    if args.first().is_some_and(|s| s == "bench")
+        && matches!(args.get(1).map(String::as_str), Some("run" | "check"))
+        && !matches!(
+            args.get(2).map(String::as_str),
+            None | Some("--help" | "-h")
+        )
+    {
+        match bench_scope::enter(&args) {
+            Ok(Some(status)) => return status,
+            Ok(None) => (),
+            Err(err) => return report(Err(err)),
+        }
+    }
     let result = match args
         .iter()
         .map(String::as_str)
@@ -238,6 +256,10 @@ fn main() -> ExitCode {
             ))
         }
     };
+    report(result)
+}
+
+fn report(result: Result<Output, Diagnostic>) -> ExitCode {
     let (mut json, error) = match result {
         Ok(output) => (output.json, output.error),
         Err(err) => (serde_json::json!({}), Some(err)),

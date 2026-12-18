@@ -10,6 +10,13 @@ keel-app = { path = {{keel_app}} }
 # A project of its own, even inside another workspace's directory.
 [workspace]
 
+# Keep file/line backtraces for the game without full dependency debug info.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = 0
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

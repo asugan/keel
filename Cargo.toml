@@ -13,6 +13,14 @@ unsafe_op_in_unsafe_fn = "deny"
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 
+# Keep file/line backtraces and Cargo's incremental builds for Keel.
+# Tests inherit dev; avoid linking dependency debug info into every binary.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = 0
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

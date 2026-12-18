@@ -180,6 +180,12 @@ fn environment(command: &mut Command, env: &[(String, String)], bin: &Path) {
         command.env("PATH", path);
     }
     command.envs(env.iter().map(|(k, v)| (k, v)));
+    // Keep the warm-up, agent and acceptance builds serial, even if the
+    // launching shell or --env requested more Cargo workers.
+    command
+        .env("CARGO_BUILD_JOBS", "1")
+        .env("RUST_TEST_THREADS", "1")
+        .env("LP_NUM_THREADS", "1");
 }
 
 /// Runs `keel verify` in the work directory: its report and whether it passed.
@@ -303,12 +309,12 @@ fn pi_args(args: &BenchRunArgs, session_dir: &Path) -> Vec<String> {
     .map(|s| s.to_string())
     .collect();
     list.push(session_dir.display().to_string());
-    if let Some(model) = &args.model {
-        list.extend(["--model".into(), model.clone()]);
-    }
-    if let Some(thinking) = &args.thinking {
-        list.extend(["--thinking".into(), thinking.clone()]);
-    }
+    list.extend([
+        "--model".into(),
+        args.model.clone(),
+        "--thinking".into(),
+        args.thinking.clone(),
+    ]);
     list
 }
 
@@ -858,6 +864,27 @@ pub fn trace(args: &BenchTraceArgs) -> Result<Output, Diagnostic> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn benchmark_pi_defaults_can_be_overridden_for_one_run() {
+        for (args, model, thinking) in [
+            (&["task"][..], "openai/gpt-6-luna", "xhigh"),
+            (
+                &["task", "--model", "other", "--thinking", "low"][..],
+                "other",
+                "low",
+            ),
+        ] {
+            let run = BenchRunArgs::parse(args).unwrap();
+            let flags = pi_args(&run, Path::new("session"));
+            assert!(flags.ends_with(&[
+                "--model".into(),
+                model.into(),
+                "--thinking".into(),
+                thinking.into()
+            ]));
+        }
+    }
 
     #[test]
     fn a_project_file_names_a_generated_game() {

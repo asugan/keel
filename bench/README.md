@@ -4,11 +4,18 @@ How much does it cost an agent to get a verified change into a Keel project? `ke
 
 ```sh
 cargo run -q -p keel-cli -- bench run bench/tasks/mover-dt -v \
-  --model cliproxy-claude/claude-opus-5-5 --thinking medium \
   --env VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json --env WGPU_BACKEND=vulkan
 ```
 
+Only `keel bench run` defaults to `--model openai/gpt-6-luna --thinking xhigh`. Pass either flag to override it for one benchmark. This does not change interactive pi sessions.
+
 The two `--env` settings hide the hardware GPU: the Vulkan loader sees only Mesa's software driver (lavapipe), so render tests still run, on the CPU. Every run is also without a display.
+
+## Resource limits
+
+`bench run` and `bench check` set `CARGO_BUILD_JOBS=1` for builds in the benchmark, including the warm-up. On Linux hosts booted with systemd, each invocation runs in a separate user scope: memory reclaim starts at 3 GiB, the hard memory cap is 5 GiB, swap is capped at 256 MiB and CPU time at 150% of one core. The budget covers the entire process tree, not each process separately. An in-scope OOM kills the group. If systemd cannot apply the limits, the benchmark fails with E510 instead of retrying unbounded. Other hosts get the Cargo setting only.
+
+Run one benchmark at a time: separate invocations have separate budgets. Building the CLI itself with `cargo run` happens before the scope starts; use `cargo run -j 1` for a cold CLI build. Ordinary `keel verify`, `bench trace` and interactive pi sessions are unchanged.
 
 ## What a run does
 

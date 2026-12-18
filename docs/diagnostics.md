@@ -117,3 +117,4 @@ Codes never change meaning. Messages may be reworded; match on the code, not the
 | E507 | `MISSING_TOOL` | A required tool is missing or the wrong version: cargo, the wasm32 target, wasm-bindgen, Chrome, or the program a `keel verify` check runs. The message says how to install it. |
 | E508 | `BROWSER_FAILED` | The browser exited early, the page sent a bad report, or the local server could not start. |
 | E509 | `AGENT_FAILED` | `keel bench run`: the agent could not start, exited unsuccessfully or left no session log (no model access, say). Its output is in `agent.err` in the run directory. |
+| E510 | `BENCH_SCOPE` | The benchmark could not establish its systemd memory limits or stopped without a report. Check `systemctl --user status`, cgroup v2 memory controls and the journal for an OOM kill. |

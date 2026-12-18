@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Keep the CLI build and all its children in one budget, outside the terminal.
+set -euo pipefail
+cd -- "$(dirname -- "$0")"
+
+measure() {
+    local dir kib total=0
+    for dir in target/debug target/tmp/new-target/debug; do
+        if [[ -d $dir ]]; then
+            kib=$(du -sk "$dir")
+            total=$((total + ${kib%%[[:space:]]*}))
+        fi
+    done
+    printf '%s\t%d\n' "$(date -u +%FT%TZ)" "$((total / 1024))"
+}
+
+action=${1:-verify}
+if (( $# )); then shift; fi
+case $action in
+    size) measure; exit 0 ;;
+    verify) command=(cargo run -q -p keel-cli -- verify "$@") ;;
+    cargo) command=(cargo "$@") ;;
+    *) echo 'Usage: ./dev [verify [CHECK...] | size | cargo ARGS...]' >&2; exit 2 ;;
+esac
+
+# A benchmark copy already shares its parent's budget. Never start another
+# service from there, or a nested verify could escape the parent's limits.
+if [[ -n ${KEEL_BENCH_SCOPE:-} || ! -d /run/systemd/system ]]; then
+    CARGO_BUILD_JOBS=1 RUST_TEST_THREADS=1 LP_NUM_THREADS=1 "${command[@]}"
+else
+    systemd-run --user --quiet --wait --pipe --collect --same-dir \
+        --unit=keel-dev --expand-environment=no \
+        -p MemoryHigh=3G -p MemoryMax=5G -p MemorySwapMax=256M \
+        -p OOMPolicy=kill -p CPUQuota=150% -p Nice=10 \
+        -E PATH -E KEEL_BENCH_SCOPE=1 -E CARGO_BUILD_JOBS=1 \
+        -E RUST_TEST_THREADS=1 -E LP_NUM_THREADS=1 "${command[@]}"
+fi
+
+# Keep stdout reserved for the command's report. Never evict artifacts here.
+if [[ $action == verify ]]; then
+    mkdir -p target/keel
+    sample=$(measure)
+    printf '%s\n' "$sample" >> target/keel/cache-size.tsv
+    if (( ${sample##*$'\t'} >= 8192 )); then
+        echo 'Development caches exceed 8 GiB. See README.md: Local build size.' >&2
+    fi
+fi

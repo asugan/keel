@@ -126,6 +126,8 @@ impl Code {
     pub const BROWSER_FAILED: Code = Code(508);
     /// The agent `keel bench` ran failed or left no session log.
     pub const AGENT_FAILED: Code = Code(509);
+    /// Benchmark memory limits could not be applied or the scope stopped.
+    pub const BENCH_SCOPE: Code = Code(510);
 
     /// Every code, in order.
     pub const ALL: &'static [Code] = &[
@@ -175,6 +177,7 @@ impl Code {
         Self::MISSING_TOOL,
         Self::BROWSER_FAILED,
         Self::AGENT_FAILED,
+        Self::BENCH_SCOPE,
     ];
 
     /// The number, e.g. 402 for `E402`.

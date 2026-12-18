@@ -407,7 +407,7 @@ We haven't established comparative savings yet. The [benchmark plan](docs/agent-
 `keel bench run` measures one task: a fresh agent session works in a clean copy of the project without a display, then acceptance checks it never saw decide the result. The trace records the prompt, starting context, tokens, time, every tool call, retries and the outcome ([how it works](bench/README.md)).
 
 ```sh
-cargo run -q -p keel-cli -- bench run bench/tasks/mover-dt --model cliproxy-claude/claude-opus-5-5
+cargo run -q -p keel-cli -- bench run bench/tasks/mover-dt  # openai/gpt-6-luna, xhigh
 ```
 
 | Task | Runs accepted | Tool calls | Retries | Tokens (cache reads) | Peak context | Time |
@@ -429,10 +429,27 @@ Start with the [roadmap](docs/roadmap.md) for priorities and the [contribution g
 
 ```sh
 cargo fmt --all
-cargo run -q -p keel-cli -- verify   # fmt, clippy, tests, wasm32 lint and a scenario
+./dev verify   # cargo run -q -p keel-cli -- verify, with build limits
 ```
 
 Include a check that fails without your fix. For visual changes, render offscreen and compare pixels with a tolerance: different GPUs can round interpolated colors differently. See [AGENTS.md](AGENTS.md) for software rendering and browser checks.
+
+### Local build size
+
+On systemd Linux, `./dev verify` runs the CLI build and checks in one user service (`keel-dev`) with 3 GiB memory high, 5 GiB maximum, 256 MiB swap and 150% CPU. Only one such service can run at a time. `./dev verify test` runs just the test check. For other builds use `./dev cargo build --example mover`. The service uses the user manager's environment plus the caller's PATH, not arbitrary shell overrides. On non-systemd hosts the script only limits Cargo jobs, test threads and llvmpipe threads to one. Direct Cargo commands do not use this wrapper.
+
+`./dev size` prints UTC time and combined disk use in MiB for `target/debug` and `target/tmp/new-target/debug`. Successful `./dev verify` runs append a sample to `target/keel/cache-size.tsv` and warn at 8 GiB. This is a warning, not a quota; nothing is deleted automatically.
+
+Keel and new games keep file and line information for workspace code in development and tests, but omit dependency debug information. Incremental compilation stays on. Release and web release profiles are unchanged. For a debugger session with local variables, use `CARGO_PROFILE_DEV_DEBUG=2 cargo build` (workspace code only).
+
+Changing profiles does not remove old builds. If you need space, stop builds first and preview a targeted cleanup from the repository root:
+
+```sh
+cargo clean --profile dev --dry-run
+cargo clean --profile dev --target-dir target/tmp/new-target --dry-run  # generated game tests
+```
+
+Remove `--dry-run` only to discard those development builds, including cached tests and examples. The next build is cold. Avoid a bare `cargo clean` if you need the reports, traces or captures under `target/keel/`.
 
 ## License
 

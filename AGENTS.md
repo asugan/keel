@@ -6,8 +6,10 @@ Keel is developed by AI agents. Keep every change checkable without a human look
 
 ```sh
 cargo fmt --all
-cargo run -q -p keel-cli -- verify
+./dev verify  # cargo run -q -p keel-cli -- verify, including a bounded CLI build on systemd Linux
 ```
+
+Use `./dev cargo ...` for other heavy builds on systemd Linux. Do not retry a failed service unbounded. `./dev size` reports the two development caches in MiB; never delete caches or reports automatically.
 
 `keel verify` runs the checks in [keel.verify](keel.verify) (fmt, clippy, tests, the wasm32 lints and the `mover` scenario) and prints one JSON line. On failure, read `failed[].excerpt` first and open `failed[].log` only if the excerpt is not enough. Rerun just the failed checks by name (`verify test`). A new required check gets a line in `keel.verify`, not a paragraph here.
 

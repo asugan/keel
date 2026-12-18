@@ -52,6 +52,14 @@ fn project(name: &str, agent_fixes: bool) -> (PathBuf, PathBuf) {
 set -e
 test -z "$DISPLAY$WAYLAND_DISPLAY$PI_SESSION_FILE"
 test "$BENCH_X" = 1
+test "$CARGO_BUILD_JOBS" = 1
+if test -d /run/systemd/system; then
+  group=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)
+  test "$(cat "$group/memory.high")" -le 3221225472
+  test "$(cat "$group/memory.max")" -le 5368709120
+  test "$(cat "$group/memory.swap.max")" -le 268435456
+  test "$(cat "$group/memory.oom.group")" = 1
+fi
 test ! -e bench
 while [ $# -gt 1 ]; do
   if [ "$1" = --session-dir ]; then dir=$2; fi
