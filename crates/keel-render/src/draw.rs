@@ -61,6 +61,8 @@ impl Painter {
             window: [width as f32, height as f32],
             scale: 1.0,
             offset: [0.0, 0.0],
+            #[cfg(not(target_arch = "wasm32"))]
+            ui: None,
         }
     }
 
@@ -114,9 +116,71 @@ pub struct Draw<'a> {
     scale: f32,
     /// Window pixel of the world origin.
     offset: [f32; 2],
+    #[cfg(not(target_arch = "wasm32"))]
+    ui: Option<Vec<UiBox>>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+struct UiBox {
+    name: String,
+    min: [f32; 2],
+    max: [f32; 2],
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Draw<'_> {
+    /// Start collecting UI bounds for this offscreen frame.
+    pub fn begin_ui_check(&mut self) {
+        self.ui = Some(Vec::new());
+    }
+
+    /// First layout violation in draw order, in window pixels. Allow a
+    /// thousandth of a pixel for rounding at touching edges.
+    pub fn ui_error(&self) -> Option<String> {
+        const EPS: f32 = 0.001;
+        let boxes = self.ui.as_ref()?;
+        for (i, b) in boxes.iter().enumerate() {
+            let UiBox { name, min, max } = b;
+            if !(0..2).all(|k| min[k] >= -EPS && max[k] <= self.window[k] + EPS && min[k] < max[k])
+            {
+                return Some(format!(
+                    "UI {name:?} {min:?}..{max:?} must have positive size and fit viewport {:?}",
+                    self.window
+                ));
+            }
+            for a in &boxes[..i] {
+                if (0..2).all(|k| max[k].min(a.max[k]) - min[k].max(a.min[k]) > EPS) {
+                    return Some(format!(
+                        "UI {name:?} {min:?}..{max:?} overlaps {:?} {:?}..{:?}",
+                        a.name, a.min, a.max
+                    ));
+                }
+            }
+        }
+        None
+    }
 }
 
 impl Draw<'_> {
+    /// Mark a peer UI element for headless screenshot checks. Use its
+    /// top-left and size in the current camera. Mark the element once, not
+    /// its nested decorations. Does not draw or affect interactive frames.
+    pub fn ui_bounds(&mut self, name: &str, position: [f32; 2], size: [f32; 2]) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let min = self.to_window(position);
+            let Some(ui) = &mut self.ui else { return };
+            let max = std::array::from_fn(|k| min[k] + size[k] * self.scale);
+            ui.push(UiBox {
+                name: name.to_owned(),
+                min,
+                max,
+            });
+        }
+        #[cfg(target_arch = "wasm32")]
+        let _ = (name, position, size);
+    }
+
     /// Sets the frame's background colour (default black). The frame starts
     /// with it whatever is drawn; the last call wins.
     pub fn clear(&mut self, color: Color) {

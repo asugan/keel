@@ -106,6 +106,7 @@ Codes never change meaning. Messages may be reworded; match on the code, not the
 | E405 | `REJECTED` | `keel bench run`: the agent finished, but its result failed the task's acceptance checks. The trace is still written; `failed` names the checks. |
 | E406 | `WEAK_ACCEPTANCE` | `keel bench check`: a task's acceptance passed its starting state or a `wrong-*.patch`, or failed its `reference.patch`. `cases` in the report says which; each case's `accept.log` names the checks. |
 | E407 | `IMAGE_MISMATCH` | `keel image compare`: pixels in the region differ by more than `--tolerance` on some channel. The message gives the count, the largest difference and the first pixel (row by row) with both values; the report adds `bounds`, and `--diff PATH` shows them in magenta. |
+| E408 | `UI_BOUNDS` | A marked UI box is empty, outside the viewport or overlaps another marked box. Headless capture keeps the full PNG and reports the first violation in pixels. |
 
 ### E5xx — environment (exit 4)
 

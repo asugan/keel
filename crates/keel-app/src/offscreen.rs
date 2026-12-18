@@ -12,12 +12,12 @@ use crate::{Config, Context, Frame, Game};
 
 /// Creates `G` for `session`'s simulation, draws one frame of its current
 /// state at `config.width` × `config.height` pixels and saves it to `path`.
-/// Returns the adapter's name.
+/// Returns the adapter's name and any layout failure, keeping the capture.
 pub(crate) fn screenshot<G: Game>(
     session: &Session<G::Sim>,
     config: &Config,
     path: &Path,
-) -> Result<String, Diagnostic> {
+) -> Result<(String, Option<Diagnostic>), Diagnostic> {
     // wgpu panics instead of failing when WGPU_ADAPTER_NAME matches nothing.
     let gpu = crate::verbose::catch(Gpu::new_blocking)
         .map_err(|panic| Diagnostic::new(Code::NO_ADAPTER, format!("screenshot: {panic}")))?
@@ -38,7 +38,12 @@ pub(crate) fn screenshot<G: Game>(
         alpha: 1.0,
         tick_hz: session.config().tick_hz,
     };
-    game.draw(&mut painter.begin(width, height), &frame);
+    let mut draw = painter.begin(width, height);
+    draw.begin_ui_check();
+    game.draw(&mut draw, &frame);
+    let layout = draw
+        .ui_error()
+        .map(|message| Diagnostic::new(Code::UI_BOUNDS, format!("{}: {message}", path.display())));
     game.prepare(&mut context(&gpu, &mut painter, size), &frame);
     painter.prepare(&gpu);
     let image = target
@@ -58,7 +63,7 @@ pub(crate) fn screenshot<G: Game>(
     image
         .save_png(path)
         .map_err(|err| render_error(&format!("could not save {}", path.display()), &err))?;
-    Ok(gpu.adapter_summary().name)
+    Ok((gpu.adapter_summary().name, layout))
 }
 
 fn context<'a>(gpu: &'a Gpu, painter: &'a mut Painter, size: (u32, u32)) -> Context<'a> {

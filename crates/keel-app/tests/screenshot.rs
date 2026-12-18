@@ -43,6 +43,9 @@ impl Game for View {
         d.clear(Color::rgb(0.0, 0.0, 1.0));
         let x = frame.lerp([frame.sim.previous, 0.0], [frame.sim.x, 0.0])[0];
         d.rect([x, 0.0], [2.0, 2.0], Color::WHITE);
+        d.ui_bounds("moving", [x, 0.0], [2.0, 2.0]);
+        d.fit([8.0, 2.0]);
+        d.ui_bounds("fixed", [3.5, 0.0], [1.0, 1.0]); // pixels 7..9
     }
 }
 
@@ -96,6 +99,21 @@ fn draws_the_state_after_the_last_tick() {
             [0, 0, 255, 255]
         };
         assert_eq!(image.pixel(x, 0), expected, "pixel ({x}, 0)");
+    }
+}
+
+#[test]
+fn ui_checks_use_screen_pixels_and_keep_the_full_frame_on_failure() {
+    for (tick, reason) in [(6, "overlaps"), (15, "viewport")] {
+        let path = shot_path(reason);
+        let report = run_headless::<View>(&config(tick, &path));
+        let error = report.error.unwrap();
+        assert_eq!(error.code, Code::UI_BOUNDS);
+        assert!(error.message.contains(reason) && error.message.contains("moving"));
+        assert_eq!(report.screenshot.as_ref(), Some(&path));
+        let image = Image::load_png(&path).unwrap();
+        assert_eq!((image.width(), image.height()), (16, 4));
+        assert_eq!(image.pixel(tick as u32, 0), [255; 4]);
     }
 }
 

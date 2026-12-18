@@ -109,6 +109,7 @@ impl Code {
     pub const WEAK_ACCEPTANCE: Code = Code(406);
     /// `keel image compare`: pixels differ by more than the tolerance.
     pub const IMAGE_MISMATCH: Code = Code(407);
+    pub const UI_BOUNDS: Code = Code(408);
 
     /// No display, or the event loop could not start.
     pub const NO_DISPLAY: Code = Code(501);
@@ -171,6 +172,7 @@ impl Code {
         Self::REJECTED,
         Self::WEAK_ACCEPTANCE,
         Self::IMAGE_MISMATCH,
+        Self::UI_BOUNDS,
         Self::NO_DISPLAY,
         Self::WINDOW_FAILED,
         Self::NO_ADAPTER,

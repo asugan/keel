@@ -41,7 +41,7 @@ const BENCH_RUN_OPTIONS: &[&str] = &[
     "--verbose",
 ];
 
-const IMAGE_COMPARE_OPTIONS: &[&str] = &["--region", "--tolerance", "--diff"];
+const IMAGE_COMPARE_OPTIONS: &[&str] = &["--region", "--tolerance", "--diff", "--review"];
 
 /// `unknown option "--x"`, with the closest of `options`.
 fn unknown<'a>(arg: &str, options: impl IntoIterator<Item = &'a str>) -> Diagnostic {
@@ -289,11 +289,13 @@ pub struct ImageCompareArgs {
     pub tolerance: u8,
     /// Where to write the diff image.
     pub diff: Option<PathBuf>,
+    pub review: Option<PathBuf>,
 }
 
 impl ImageCompareArgs {
     pub fn parse(args: &[&str]) -> Result<Self, Diagnostic> {
         let mut paths = Vec::new();
+        let mut review = None;
         let (mut region, mut tolerance, mut diff) = (None, 1, None);
         let mut rest = args.iter().copied();
         while let Some(arg) = rest.next() {
@@ -327,6 +329,7 @@ impl ImageCompareArgs {
                     })?;
                 }
                 "--diff" => diff = Some(PathBuf::from(value()?)),
+                "--review" => review = Some(PathBuf::from(value()?)),
                 _ if arg.starts_with('-') && arg.len() > 1 => {
                     return Err(unknown(arg, IMAGE_COMPARE_OPTIONS.iter().copied()));
                 }
@@ -339,12 +342,18 @@ impl ImageCompareArgs {
                 paths.len()
             ))
         })?;
+        if let Some(path) = &review
+            && (path == &actual || path == &expected || Some(path) == diff.as_ref())
+        {
+            return Err(bad("--review needs a separate output path".to_owned()));
+        }
         Ok(Self {
             actual,
             expected,
             region,
             tolerance,
             diff,
+            review,
         })
     }
 }

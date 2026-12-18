@@ -422,6 +422,22 @@ d.text([max[0] - width - 4.0, min[1] + 4.0], score, 8.0, Color::WHITE); // top r
 # }
 ```
 
+### UI bounds
+
+<!-- docs: ui_bounds layout ui -->
+
+Mark peer boxes with `d.ui_bounds(name, top_left, size)` in the current camera. Native headless `--screenshot` checks positive size, viewport containment and overlap in pixels. Touching edges pass. E408 keeps the full PNG. Mark each element once, not both a panel and its children. Unmarked elements, missing draws, transparency and occlusion are not checked.
+
+```rust
+# use keel_app::{Color, Draw};
+# fn hud(d: &mut Draw<'_>, score: u32) {
+d.fit([320.0, 180.0]);
+let at = [4.0, 4.0];
+let size = d.text(at, score, 8.0, Color::WHITE);
+d.ui_bounds("score", at, size);
+# }
+```
+
 ### Text
 
 <!-- docs: text text_size font -->

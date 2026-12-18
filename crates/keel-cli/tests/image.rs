@@ -168,6 +168,36 @@ fn a_mismatch_fails_with_e407_and_a_magenta_diff() {
 }
 
 #[test]
+fn review_crops_actual_unless_changes_extend_outside_the_region() {
+    let dir = dir("review");
+    png(&dir.join("a.png"), 64, 48, Some((20, 10, 6, 5, ORANGE)));
+    png(&dir.join("b.png"), 64, 48, None);
+    for (region, outside, status, size) in [
+        ("20,10,6,5", 0, 1, (6, 5)),
+        ("20,10,5,5", 5, 1, (64, 48)),
+        ("0,0,4,4", 30, 0, (64, 48)),
+    ] {
+        let run = keel(
+            &dir,
+            &[
+                "a.png",
+                "b.png",
+                "--region",
+                region,
+                "--review",
+                "review.png",
+            ],
+        );
+        assert_eq!(run.status, status, "{}", run.stderr);
+        assert_eq!(run.json["outside_differing"], outside);
+        let (w, h, pixels) = read_png(&dir.join("review.png"));
+        assert_eq!((w, h), size);
+        let offset = if outside == 0 { 0 } else { (10 * 64 + 20) * 4 };
+        assert_eq!(pixels[offset..offset + 4], ORANGE);
+    }
+}
+
+#[test]
 fn bad_images_and_regions_exit_with_3() {
     let dir = dir("bad");
     png(&dir.join("a.png"), 40, 30, None);

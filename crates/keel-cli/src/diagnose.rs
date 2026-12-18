@@ -96,6 +96,10 @@ fn advice(code: Code) -> (&'static str, Option<&'static str>) {
             "Read the failing case's accept.log and rerun keel bench check TASK.",
             None,
         ),
+        Code::UI_BOUNDS => (
+            "Inspect the saved frame and adjust the named peer boxes at the failing --size.",
+            Some("ui_bounds"),
+        ),
         Code::IMAGE_MISMATCH => (
             "Add --diff PATH and narrow --region to the reported bounds.",
             None,

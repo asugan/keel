@@ -288,7 +288,10 @@ pub fn run_headless<G: Game>(config: &Config) -> TickReport {
                         ))
                     });
             match shot {
-                Ok(adapter) => {
+                Ok((adapter, layout)) => {
+                    if let Some(err) = layout {
+                        report.error.get_or_insert(err);
+                    }
                     note(config, || {
                         format!("screenshot {} on {adapter}", path.display())
                     });

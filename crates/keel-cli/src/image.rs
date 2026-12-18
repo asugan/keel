@@ -298,26 +298,66 @@ fn run(args: &ImageCompareArgs, json: &mut Value) -> Result<(), Diagnostic> {
     }
     json["bounds"] = result.bounds.map(region_json).into();
 
-    let mut diff_error = None;
+    // Review is evidence, not a change to the region's pass/fail contract.
+    let mut write_errors = Vec::new();
+    if let Some(path) = &args.review {
+        let full = Region {
+            x: 0,
+            y: 0,
+            w: actual.width,
+            h: actual.height,
+        };
+        let outside = if region == full {
+            0
+        } else {
+            compare(&actual, &expected, full, args.tolerance).differing - result.differing
+        };
+        let area = if outside == 0 { region } else { full };
+        let crop;
+        let image = if area == full {
+            &actual
+        } else {
+            let mut pixels = Vec::new();
+            for y in area.y..area.y + area.h {
+                let start = (y as usize * actual.width as usize + area.x as usize) * 4;
+                pixels.extend_from_slice(&actual.pixels[start..start + area.w as usize * 4]);
+            }
+            crop = Rgba {
+                width: area.w,
+                height: area.h,
+                pixels,
+            };
+            &crop
+        };
+        json["outside_differing"] = outside.into();
+        match write_png(path, image) {
+            Ok(()) => json["review"] = json!({"path": path, "region": region_json(area)}),
+            Err(err) => write_errors.push(format!(
+                "--review: could not write {}: {err}",
+                path.display()
+            )),
+        }
+    }
     if let Some(path) = &args.diff {
         match write_png(
             path,
             &diff_image(&actual, &expected, region, args.tolerance),
         ) {
             Ok(()) => json["diff"] = path.display().to_string().into(),
-            Err(err) => diff_error = Some(format!("could not write {}: {err}", path.display())),
+            Err(err) => write_errors.push(format!("could not write {}: {err}", path.display())),
         }
     }
 
-    match (result.first, diff_error) {
+    let write_error = (!write_errors.is_empty()).then(|| write_errors.join("; "));
+    match (result.first, write_error) {
         (None, None) => Ok(()),
         (None, Some(err)) => Err(Diagnostic::new(Code::WRITE_FAILED, err)),
-        (Some(first), diff_error) => {
+        (Some(first), write_error) => {
             let (count, verb) = match result.differing {
                 1 => ("1 pixel".to_string(), "differs"),
                 n => (format!("{n} pixels"), "differ"),
             };
-            let also = diff_error.map_or_else(String::new, |err| format!(" (--diff: {err})"));
+            let also = write_error.map_or_else(String::new, |err| format!(" ({err})"));
             Err(Diagnostic::new(
                 Code::IMAGE_MISMATCH,
                 format!(

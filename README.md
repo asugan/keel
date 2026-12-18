@@ -60,6 +60,10 @@ The window closes automatically. The report includes the adapter, backend, prese
 cargo test -p keel-render --test sprites
 ```
 
+Mark peer UI boxes with `Draw::ui_bounds` (`keel docs ui --example`). Native headless screenshots check the marked boxes against the viewport and one another, retaining the full frame on E408. Repeat at desktop and phone `--size` values. This checks declared geometry, not actual visibility.
+
+For a smaller review image add `--review PATH` to a regional comparison. It saves the actual crop unless pixels outside the region differ beyond tolerance, in which case it saves the full actual frame. `outside_differing` counts those pixels and `review.region` gives the area saved. Only the requested region decides E407; omit `--region` to check the entire frame.
+
 To check what changed between two captures, compare them with `keel image compare` (installed with `cargo install --locked --path crates/keel-cli`, see [Start a game](#start-a-game)). Here the `mage` example at ticks 57 and 70:
 
 ```sh

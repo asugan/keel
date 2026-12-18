@@ -113,12 +113,13 @@ impl Game for View {
         };
         let at = frame.lerp(mage.previous, mage.position);
         d.sprite(clip.sprite(ms, at).flip_x(mage.facing_left));
-        d.text(
+        let size = d.text(
             [4.0, 4.0],
             format_args!("{name} {}", clip.frame_at(ms)),
             8.0,
             Color::from_srgb8(0xFF, 0xF3, 0xD6, 255),
         );
+        d.ui_bounds("clip", [4.0, 4.0], size);
     }
 }
 

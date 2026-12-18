@@ -136,6 +136,8 @@ keel image compare ACTUAL.png EXPECTED.png   Compare two PNGs of the same
                         left; default: the whole image)
   --tolerance N         allowed difference per channel, alpha included
                         (default 1: GPUs round differently)
+  --review PATH         save actual region, or full frame if pixels outside
+                        also differ; outside changes do not fail the check
   --diff PATH           write an image: magenta where pixels differ, pale
                         grey of EXPECTED where they match, dark outside
                         the region (written on success too)
