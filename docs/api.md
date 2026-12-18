@@ -46,7 +46,7 @@ impl Simulation for World {
 ```
 
 - `Tick`: `index` (from 0), `dt` and `dt32()` (seconds per tick), `time()`, `input`, `rng`.
-- `tick.input`: `held(a)`, `pressed(a)` and `released(a)` (this tick only), `axis(negative, positive)` (-1, 0 or 1). Unknown action names panic; declare them in `ACTIONS`.
+- `tick.input`: `held(a)`, `pressed(a)` and `released(a)` (this tick only), `axis(negative, positive)` (-1, 0 or 1). Unknown action names panic; declare them in `ACTIONS`. Mouse and touch: see [Pointers](#pointers-mouse-and-touch).
 - `tick.rng` (seeded, the only randomness allowed): `next_f32()` in `0..1`, `range_f32(lo, hi)`, `below(n)`, `chance(p)`, `next_u32()`, `next_u64()`.
 - `Inspector`: `field(name, value)` for numbers, bools and strings, `group(name, |s| …)`, `list(name, items, |s, item| …)` (`enemy.0.x`, …).
 
@@ -121,6 +121,66 @@ assert!(Circle::new(player, 18.0).contains([474.0, 118.0]));
 - `geom::length(v)`, `distance(a, b)`, `distance_squared(a, b)`, `normalize(v)` (`[0, 0]` stays), `direction(from, to)` (a unit vector), `clamp_length(v, max)` (diagonal input at most 1), `move_towards(from, to, step)` (a chaser that stops on its target).
 - `geom::rotate(v, radians)` (clockwise on screen, e.g. a fan of shots `12f32.to_radians()` apart) and `geom::sin_cos(radians)`.
 
+## Pointers: mouse and touch
+
+The mouse (while its left button is down) and each finger are pointers, numbered from 0, at most `MAX_POINTERS` (4) at once. The simulation gets them in its own units: the `Game` declares `const POINTER_AREA: Option<[f32; 2]> = Some([480.0, 270.0]);` and the window maps its pixels the way `d.fit([480.0, 270.0])` draws, bars included, on any screen size and pixel density. Without `POINTER_AREA` the mouse and touches are ignored.
+
+```rust
+use keel_app::{Inspector, Rect, Session, Setup, SimConfig, Simulation, Tick, geom};
+
+const PAUSE: Rect = Rect { position: [440.0, 0.0], size: [40.0, 30.0] };
+
+pub struct World { pub player: [f32; 2], pub paused: bool }
+
+impl Simulation for World {
+    fn new(_: &mut Setup<'_>) -> Self {
+        Self { player: [240.0, 150.0], paused: false }
+    }
+
+    fn step(&mut self, tick: &mut Tick<'_>) {
+        // A button: only a new press inside counts, not a finger sliding in.
+        if tick.input.pressed_in(PAUSE) {
+            self.paused = !self.paused;
+        }
+        if self.paused {
+            return;
+        }
+        // A floating joystick: drag from where the finger went down in the
+        // left half; 24 units of drag is full speed.
+        if let Some(p) = tick.input.pointers().find(|p| p.held && p.start[0] < 240.0) {
+            let drag = [p.position[0] - p.start[0], p.position[1] - p.start[1]];
+            let stick = geom::clamp_length(drag.map(|v| v / 24.0), 1.0);
+            for (x, v) in self.player.iter_mut().zip(stick) {
+                *x += v * 60.0 * tick.dt32();
+            }
+        }
+    }
+
+    fn inspect(&self, s: &mut Inspector<'_>) {
+        s.group("player", |s| s.field("x", self.player[0]));
+        s.field("paused", self.paused);
+    }
+}
+
+let mut session = Session::<World>::new(SimConfig::new(0)).unwrap();
+session.pointer_down(0, [100.0, 200.0]).unwrap(); // at the next tick
+session.run(1);
+session.pointer_move(0, [112.0, 200.0]).unwrap(); // half a stick right
+session.run(60);
+assert_eq!(session.sim().player[0], 270.0);
+session.pointer_down(1, [450.0, 10.0]).unwrap(); // a second finger taps pause
+session.pointer_up(1).unwrap();
+session.run(1);
+assert!(session.sim().paused);
+```
+
+- `tick.input.pointers()`: the pointers held this tick or released at its start, by `id`. Each `Pointer` has `id`, `position` (this tick), `start` (where it went down), `held`, `pressed` and `released` (this tick only). `tick.input.pointer(id)` gives one.
+- `tick.input.pressed_in(rect)`: a pointer went down inside `rect` this tick; use it for buttons and cards. A tap (down and up within one tick) is pressed and released but never held.
+- Positions outside `0..area` are in the bars beside the area. They are rounded to 1/100 of a unit.
+- `Session`: `pointer_down(id, position)`, `pointer_move(id, position)`, `pointer_up(id)` at the next tick, or `schedule_pointer(tick, id, PointerEvent::Down(position))`. An `id` of 4 or more, or a position that is not finite, is `E211`.
+- In replays and scenarios: `60 +pointer@100,200` goes down, `61 pointer@112,200` moves, `90 -pointer` goes up where it last was; `pointer1` … `pointer3` are other fingers (`120 +pointer1@450,10 -pointer1` is a tap). `Scenario::tap_at(tick, position)` in code.
+- Losing window focus lifts every pointer, as it releases every action.
+
 ## Game
 
 ```rust,no_run
@@ -147,6 +207,9 @@ impl Game for View {
         (KeyCode::ArrowRight, "right"),
         (KeyCode::KeyD, "right"),
     ];
+
+    // Mouse and touch arrive in FIELD units (see Pointers).
+    const POINTER_AREA: Option<[f32; 2]> = Some(FIELD);
 
     // Once, when the window exists: load images and sprite sheets here.
     // An error fails the run at start with its code.

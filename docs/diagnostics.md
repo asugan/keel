@@ -61,7 +61,7 @@ Codes never change meaning. Messages may be reworded; match on the code, not the
 | Code | Name | Meaning |
 | --- | --- | --- |
 | E201 | `TOO_MANY_ACTIONS` | More than 64 actions in `Simulation::ACTIONS`. |
-| E202 | `BAD_ACTION_NAME` | An empty action name or one with whitespace. |
+| E202 | `BAD_ACTION_NAME` | An empty action name, one with whitespace or `@`, or `pointer`/`pointerN`, which name pointers in replays and scenarios. |
 | E203 | `DUPLICATE_ACTION` | An action declared twice. |
 | E204 | `UNKNOWN_ACTION` | An action name the simulation does not declare: in a replay or scenario, a key binding or `Session::press`. |
 | E205 | `UNDECLARED_SETTING` | A setting read or passed that `Simulation::SETTINGS` does not declare. |
@@ -70,6 +70,7 @@ Codes never change meaning. Messages may be reworded; match on the code, not the
 | E208 | `ZERO_TICK_RATE` | A tick rate of zero. |
 | E209 | `BUILD_FAILED` | `keel web build`: cargo, wasm-bindgen or wasm-opt failed. Compiler errors are on stderr above the line. |
 | E210 | `UNKNOWN_ASSET` | The game asks a sprite sheet for a clip it does not have (`sheet.clip("running")`). The message names the sheet's file, suggests the closest clip and lists them all. |
+| E211 | `BAD_POINTER` | Pointer input in code for pointer number 4 or more (`keel_core::MAX_POINTERS`), or at a position that is not finite (`session.pointer_down(9, …)`). Pointers in replay and scenario files are checked as they are read (`E302`, `E303`). |
 
 ### E3xx — input files (exit 3)
 

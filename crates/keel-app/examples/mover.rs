@@ -1,5 +1,6 @@
-//! A box moved with the arrow keys or WASD: input actions, fixed ticks and
-//! interpolated drawing.
+//! A box moved with the arrow keys or WASD, or towards the mouse or a
+//! finger held down: input actions, pointers, fixed ticks and interpolated
+//! drawing.
 //!
 //! ```sh
 //! cargo run -p keel-app --example mover
@@ -11,15 +12,17 @@
 //! cargo run -p keel-app --example mover -- --replay target/keel/mover.replay --frames 600
 //! # Check behaviour with a scenario (input plus expectations on fields):
 //! cargo run -p keel-app --example mover -- --scenario crates/keel-app/examples/mover.scenario
+//! cargo run -p keel-app --example mover -- --scenario crates/keel-app/examples/mover-touch.scenario
 //! ```
 //!
-//! The simulation knows only the actions `left`, `right`, `up` and `down`;
-//! the key bindings live in the game. A seeded drift nudges the box each
+//! The simulation knows only the actions `left`, `right`, `up` and `down`
+//! and pointers in world units; the key bindings and the pointer area live
+//! in the game. A seeded drift nudges the box each
 //! tick, so different seeds give different runs and equal seeds equal ones.
 
 use keel_app::{
     Color, Config, Context, Diagnostic, Draw, Frame, Game, Inspector, KeyCode, Setup, Simulation,
-    Tick,
+    Tick, geom,
 };
 
 const WORLD: [f32; 2] = [320.0, 180.0];
@@ -49,10 +52,13 @@ impl Simulation for Mover {
     fn step(&mut self, tick: &mut Tick<'_>) {
         let dt = tick.dt32();
         let input = tick.input;
-        let mut dir = [input.axis("left", "right"), input.axis("up", "down")];
-        let len = (dir[0] * dir[0] + dir[1] * dir[1]).sqrt();
-        if len > 0.0 {
-            dir = [dir[0] / len, dir[1] / len];
+        let mut dir = geom::normalize([input.axis("left", "right"), input.axis("up", "down")]);
+        // Without keys, walk towards a held pointer until within a unit.
+        if dir == [0.0, 0.0]
+            && let Some(p) = input.pointers().find(|p| p.held)
+            && geom::distance(self.position, p.position) > 1.0
+        {
+            dir = geom::direction(self.position, p.position);
         }
         self.previous = self.position;
         let half = SIZE / 2.0;
@@ -88,6 +94,9 @@ impl Game for View {
         (KeyCode::KeyW, "up"),
         (KeyCode::KeyS, "down"),
     ];
+
+    /// Pointers arrive in world units, as `d.fit(WORLD)` shows them.
+    const POINTER_AREA: Option<[f32; 2]> = Some(WORLD);
 
     fn new(_: &mut Context<'_>, _: &Mover) -> Result<Self, Diagnostic> {
         Ok(View)

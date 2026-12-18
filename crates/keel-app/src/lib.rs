@@ -45,6 +45,7 @@ mod config;
 mod headless;
 #[cfg(not(target_arch = "wasm32"))]
 mod offscreen;
+mod pointer;
 mod report;
 mod runner;
 mod sheet;
@@ -56,8 +57,8 @@ pub use config::Config;
 pub use headless::{run_headless, run_ticks, sim_config};
 pub use keel_core::{
     Change, Checkpoint, Circle, Code, Diagnostic, Difference, Divergence, Edge, Input, Inspector,
-    Rect, Replay, Rng, Scenario, Session, Setup, SheetData, SimConfig, Simulation, State, Tick,
-    Value, geom,
+    MAX_POINTERS, Pointer, PointerEvent, Rect, Replay, Rng, Scenario, Session, Setup, SheetData,
+    SimConfig, Simulation, State, Tick, Value, geom,
 };
 pub use keel_render::{
     Camera2d, Color, Draw, Filter, Gpu, Image, Painter, RenderError, Sprite, SpriteBatch,
@@ -310,6 +311,18 @@ pub trait Game: Sized + 'static {
     /// physical positions, so WASD stays in place on other layouts. Unknown
     /// action names fail the run at start.
     const BINDINGS: &'static [(KeyCode, &'static str)] = &[];
+
+    /// The area mouse and touch input are reported in, e.g.
+    /// `Some([480.0, 270.0])`: the simulation sees pointers
+    /// ([`Input::pointers`]) at positions in these units, mapped the way
+    /// [`Draw::fit`] shows the area, so `[0, 0]` is its top left corner
+    /// whatever the window's size and the bars beside it. Draw with
+    /// `d.fit(area)` so what is under a finger is what the simulation
+    /// gets. `None` (the default) ignores the mouse and touches.
+    ///
+    /// The mouse is a pointer while its left button is down; each finger is
+    /// another, up to [`MAX_POINTERS`].
+    const POINTER_AREA: Option<[f32; 2]> = None;
 
     /// Called once the window exists. Load images and sprite sheets here
     /// ([`Context::add_sheet`], [`Context::add_png`]) and look up the clips

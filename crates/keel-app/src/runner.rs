@@ -9,11 +9,12 @@ use keel_render::{
 use web_time::Instant;
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
-use winit::event::{ElementState, KeyEvent, WindowEvent};
+use winit::event::{ElementState, KeyEvent, MouseButton, TouchPhase, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
 
+use crate::pointer::{Pointers, Source};
 use crate::verbose::note;
 use crate::{Config, Context, Frame, FrameStats, Game, RunReport};
 
@@ -179,6 +180,7 @@ struct Runner<G: Game> {
     /// Bound keys currently down, so releasing one of two keys bound to the
     /// same action keeps the action held.
     keys_down: Vec<KeyCode>,
+    pointers: Pointers,
     window: Option<Arc<Window>>,
     #[cfg(target_arch = "wasm32")]
     gpu_slot: GpuSlot,
@@ -237,6 +239,7 @@ impl<G: Game> Runner<G> {
             end_state: None,
             bindings,
             keys_down: Vec::new(),
+            pointers: Pointers::new(G::POINTER_AREA),
             window: None,
             #[cfg(target_arch = "wasm32")]
             gpu_slot: GpuSlot::default(),
@@ -283,6 +286,15 @@ impl<G: Game> Runner<G> {
             };
             result.expect("bindings are resolved when the runner is created");
         }
+    }
+
+    /// The window's inner size in physical pixels, which pointer positions
+    /// are in.
+    fn window_size(&self) -> [u32; 2] {
+        self.window.as_ref().map_or([1, 1], |w| {
+            let size = w.inner_size();
+            [size.width, size.height]
+        })
     }
 
     fn fail(&mut self, event_loop: &ActiveEventLoop, err: Diagnostic) {
@@ -693,9 +705,40 @@ impl<G: Game> ApplicationHandler for Runner<G> {
                 ..
             } => event_loop.exit(),
             WindowEvent::KeyboardInput { event, .. } => self.key(&event),
-            // Key-up events for keys released elsewhere never arrive.
+            WindowEvent::CursorMoved { position, .. } if !self.replaying => {
+                let window = self.window_size();
+                let at = [position.x, position.y];
+                self.pointers.cursor_moved(&mut self.session, window, at);
+            }
+            WindowEvent::MouseInput {
+                state,
+                button: MouseButton::Left,
+                ..
+            } if !self.replaying => {
+                let window = self.window_size();
+                let down = state == ElementState::Pressed;
+                self.pointers.mouse(&mut self.session, window, down);
+            }
+            WindowEvent::Touch(touch) if !self.replaying => {
+                let window = self.window_size();
+                let (source, at) = (
+                    Source::Touch(touch.id),
+                    [touch.location.x, touch.location.y],
+                );
+                let session = &mut self.session;
+                match touch.phase {
+                    TouchPhase::Started => self.pointers.down(session, source, window, at),
+                    TouchPhase::Moved => self.pointers.moved(session, source, window, at),
+                    TouchPhase::Ended | TouchPhase::Cancelled => {
+                        self.pointers.up(session, source, window, at);
+                    }
+                }
+            }
+            // Key-up events for keys released elsewhere never arrive, nor
+            // button-up events for a mouse released outside the window.
             WindowEvent::Focused(false) => {
                 self.keys_down.clear();
+                self.pointers.clear();
                 if !self.replaying {
                     self.session.release_all();
                 }

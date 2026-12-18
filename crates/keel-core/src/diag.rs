@@ -52,6 +52,9 @@ impl Code {
     pub const BUILD_FAILED: Code = Code(209);
     /// A sprite sheet or clip name the game's assets do not have.
     pub const UNKNOWN_ASSET: Code = Code(210);
+    /// Pointer input for a pointer number past [`crate::MAX_POINTERS`] or
+    /// at a position that is not finite.
+    pub const BAD_POINTER: Code = Code(211);
 
     /// A replay, scenario or build output that cannot be read.
     pub const READ_FAILED: Code = Code(301);
@@ -131,6 +134,7 @@ impl Code {
         Self::ZERO_TICK_RATE,
         Self::BUILD_FAILED,
         Self::UNKNOWN_ASSET,
+        Self::BAD_POINTER,
         Self::READ_FAILED,
         Self::BAD_REPLAY,
         Self::BAD_SCENARIO,

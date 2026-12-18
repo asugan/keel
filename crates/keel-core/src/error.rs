@@ -27,6 +27,9 @@ pub enum SimError {
         value: String,
         expected: &'static str,
     },
+    /// Pointer input with a pointer number of [`crate::MAX_POINTERS`] or
+    /// more, or a position that is not finite.
+    BadPointer(String),
     /// Input scheduled for a tick that has already run.
     PastTick {
         tick: u64,
@@ -92,6 +95,7 @@ impl SimError {
             Self::UnknownAction { .. } => Code::UNKNOWN_ACTION,
             Self::UndeclaredSetting { .. } => Code::UNDECLARED_SETTING,
             Self::BadSetting { .. } => Code::BAD_SETTING,
+            Self::BadPointer(_) => Code::BAD_POINTER,
             Self::PastTick { .. } => Code::PAST_TICK,
             Self::ZeroTickRate => Code::ZERO_TICK_RATE,
             Self::BadReplay { .. } => Code::BAD_REPLAY,
@@ -138,7 +142,8 @@ impl fmt::Display for SimError {
             ),
             Self::InvalidActionName(name) => write!(
                 f,
-                "invalid action name {name:?} (must be non-empty, without whitespace)"
+                "invalid action name {name:?} (must be non-empty, without whitespace or \"@\", \
+                 and not \"pointer\" or \"pointerN\", which name pointers)"
             ),
             Self::DuplicateAction(name) => write!(f, "action {name:?} declared twice"),
             Self::UnknownAction {
@@ -164,6 +169,7 @@ impl fmt::Display for SimError {
                 value,
                 expected,
             } => write!(f, "setting {name}={value:?} is not a valid {expected}"),
+            Self::BadPointer(message) => f.write_str(message),
             Self::PastTick { tick, next } => write!(
                 f,
                 "input scheduled for tick {tick}, but the next tick to run is {next}"

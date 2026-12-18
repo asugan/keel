@@ -1,0 +1,15 @@
+keel-scenario 1
+# Hold a finger left of the box, drag it down, lift it; a tap does nothing.
+# cargo run -q -p keel-app --example mover -- --scenario crates/keel-app/examples/mover-touch.scenario
+seed 7
+ticks 180
+0 +pointer@40,90
+60 pointer@70,170
+100 -pointer
+120 +pointer@300,20 -pointer
+# The box starts at 160,90 and walks 90 units per second towards the finger.
+expect 60 box.x = 70 within 3
+expect 60 box.y = 90 within 3
+expect 100 box.y > 120
+expect 100..=end box.x = 70 within 6
+expect 100..=end box.y = 152 within 6

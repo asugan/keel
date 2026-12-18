@@ -43,7 +43,10 @@ use std::ops::{Bound, RangeBounds};
 use std::str::FromStr;
 
 use crate::replay::{Kind, Parser, number, write_body, write_content};
-use crate::{Checkpoint, Edge, RecordedInput, Replay, Session, SimConfig, SimError, Simulation};
+use crate::{
+    Checkpoint, Edge, PointerEvent, RecordedInput, RecordedPointer, Replay, Session, SimConfig,
+    SimError, Simulation,
+};
 use crate::{State, Value};
 
 const VERSION: &str = "1";
@@ -97,6 +100,8 @@ pub struct Scenario {
     pub ticks: u64,
     /// In the order applied: by tick, then as written within a tick.
     pub inputs: Vec<RecordedInput>,
+    /// Pointer input, in the order applied (see [`Replay::pointers`]).
+    pub pointers: Vec<RecordedPointer>,
     /// State hashes to reproduce, as in a [`Replay`].
     pub checkpoints: Vec<Checkpoint>,
     pub expects: Vec<Expect>,
@@ -112,6 +117,7 @@ impl Scenario {
             settings: BTreeMap::new(),
             ticks,
             inputs: Vec::new(),
+            pointers: Vec::new(),
             checkpoints: Vec::new(),
             expects: Vec::new(),
         }
@@ -148,6 +154,28 @@ impl Scenario {
         let action = action.into();
         self.input(tick, action.clone(), Edge::Press)
             .input(tick, action, Edge::Release)
+    }
+
+    /// Adds `event` for pointer `pointer` at `tick`.
+    pub fn pointer(mut self, tick: u64, pointer: u8, event: PointerEvent) -> Self {
+        let at = self.pointers.partition_point(|p| p.tick <= tick);
+        self.pointers.insert(
+            at,
+            RecordedPointer {
+                tick,
+                pointer,
+                event,
+            },
+        );
+        self
+    }
+
+    /// Adds a tap at `position` (pointer 0 down and up) at `tick`: a press
+    /// that [`Input::pressed_in`](crate::Input::pressed_in) sees for that
+    /// tick only.
+    pub fn tap_at(self, tick: u64, position: [f32; 2]) -> Self {
+        self.pointer(tick, 0, PointerEvent::Down(position))
+            .pointer(tick, 0, PointerEvent::Up)
     }
 
     fn input(mut self, tick: u64, action: String, edge: Edge) -> Self {
@@ -242,6 +270,7 @@ impl Scenario {
             config: self.config(defaults)?,
             ticks: self.ticks,
             inputs: self.inputs.clone(),
+            pointers: self.pointers.clone(),
             checkpoints: self.checkpoints.clone(),
         };
         let session = Session::from_replay(&replay)?;
@@ -280,7 +309,7 @@ impl fmt::Display for Scenario {
         let settings = self.settings.iter().map(|(k, v)| (k.as_str(), v.as_str()));
         write_content(f, self.content.as_deref(), settings)?;
         writeln!(f, "ticks {}", self.ticks)?;
-        write_body(f, &self.inputs, &self.checkpoints)?;
+        write_body(f, &self.inputs, &self.pointers, &self.checkpoints)?;
         for e in &self.expects {
             writeln!(f, "expect {} {}", Ticks(e.from, e.to), e.condition)?;
         }
@@ -300,6 +329,7 @@ impl FromStr for Scenario {
             settings: parsed.settings,
             ticks: parsed.ticks,
             inputs: parsed.inputs,
+            pointers: parsed.pointers,
             checkpoints: parsed.checkpoints,
             expects: parsed.expects,
         })

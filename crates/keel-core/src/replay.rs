@@ -14,13 +14,19 @@
 //! check 60 a07b55e1c2d94f38
 //! 60 -right +jump
 //! 61 -jump
+//! 90 +pointer@240,135
+//! 91 pointer@252.5,130
+//! 95 -pointer
 //! check 120 0c4de9f6173ab250
 //! ```
 //!
 //! The first line names the format version. Header lines (`seed`,
 //! `tick_hz` and `ticks` required; `content` and any number of `setting`
 //! lines optional) come before the rest. Input lines are in tick order and
-//! only name ticks before `ticks`. `check TICK HASH` lines are optional
+//! only name ticks before `ticks`. Pointers go down with `+pointer@X,Y`
+//! (in the game's units), move with `pointer@X,Y` and go up with
+//! `-pointer`; `pointer1`, `pointer2`, … are the other pointers (fingers).
+//! `check TICK HASH` lines are optional
 //! [`Checkpoint`]s: the state hash after `TICK` ticks (before that tick's
 //! input), in tick order, at most `ticks`. Playback reports the first one it
 //! does not reproduce. Blank lines and lines starting with `#` are ignored.
@@ -31,8 +37,11 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::str::FromStr;
 
+use crate::input::{pointer_name, pointer_number};
 use crate::scenario::{Expect, RawExpect};
-use crate::{Checkpoint, Edge, Session, SimConfig, SimError, Simulation};
+use crate::{
+    Checkpoint, Edge, MAX_POINTERS, PointerEvent, Session, SimConfig, SimError, Simulation,
+};
 
 /// The format version this build writes and reads.
 const VERSION: &str = "1";
@@ -49,6 +58,16 @@ pub struct RecordedInput {
     pub tick: u64,
     pub action: String,
     pub edge: Edge,
+}
+
+/// One pointer input of a [`Replay`]: `event` for pointer `pointer` at the
+/// start of tick `tick`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RecordedPointer {
+    pub tick: u64,
+    /// `0..MAX_POINTERS`.
+    pub pointer: u8,
+    pub event: PointerEvent,
 }
 
 /// A run that can be reproduced: its [`SimConfig`] (seed, tick rate,
@@ -82,13 +101,17 @@ pub struct RecordedInput {
 /// let again = replay.run::<Walker>().unwrap();
 /// assert_eq!(again.sim(), session.sim());
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Replay {
     pub config: SimConfig,
     /// Ticks the run lasted. Playback runs ticks `0..ticks`.
     pub ticks: u64,
     /// In the order applied: by tick, then as recorded within a tick.
     pub inputs: Vec<RecordedInput>,
+    /// Pointer input, in the order applied like `inputs`. Within a tick,
+    /// actions and pointers do not affect each other, so the two lists
+    /// need no common order.
+    pub pointers: Vec<RecordedPointer>,
     /// State hashes to reproduce, by tick, at most one per tick.
     pub checkpoints: Vec<Checkpoint>,
 }
@@ -100,8 +123,24 @@ impl Replay {
             config,
             ticks,
             inputs: Vec::new(),
+            pointers: Vec::new(),
             checkpoints: Vec::new(),
         }
+    }
+
+    /// Adds `event` for pointer `pointer` at `tick`, after the pointer
+    /// input already there.
+    pub fn pointer(mut self, tick: u64, pointer: u8, event: PointerEvent) -> Self {
+        let at = self.pointers.partition_point(|p| p.tick <= tick);
+        self.pointers.insert(
+            at,
+            RecordedPointer {
+                tick,
+                pointer,
+                event,
+            },
+        );
+        self
     }
 
     /// Adds a press of `action` at `tick`.
@@ -168,7 +207,7 @@ impl fmt::Display for Replay {
         writeln!(f, "tick_hz {}", config.tick_hz)?;
         write_content(f, config.content(), config.settings())?;
         writeln!(f, "ticks {}", self.ticks)?;
-        write_body(f, &self.inputs, &self.checkpoints)
+        write_body(f, &self.inputs, &self.pointers, &self.checkpoints)
     }
 }
 
@@ -188,16 +227,24 @@ pub(crate) fn write_content<'a>(
 }
 
 /// Input and `check` lines, each checkpoint before the input of its tick,
-/// which it precedes.
+/// which it precedes. A tick's actions come before its pointers.
 pub(crate) fn write_body(
     f: &mut fmt::Formatter<'_>,
     inputs: &[RecordedInput],
+    pointers: &[RecordedPointer],
     checkpoints: &[Checkpoint],
 ) -> fmt::Result {
     let mut checkpoints = checkpoints.iter().peekable();
     let mut inputs = inputs.iter().peekable();
-    while let Some(&first) = inputs.peek() {
-        let tick = first.tick;
+    let mut pointers = pointers.iter().peekable();
+    loop {
+        let next = [
+            inputs.peek().map(|i| i.tick),
+            pointers.peek().map(|p| p.tick),
+        ];
+        let Some(tick) = next.into_iter().flatten().min() else {
+            break;
+        };
         while let Some(c) = checkpoints.next_if(|c| c.tick <= tick) {
             writeln!(f, "check {c}")?;
         }
@@ -208,6 +255,14 @@ pub(crate) fn write_body(
                 Edge::Release => '-',
             };
             write!(f, " {sign}{}", input.action)?;
+        }
+        while let Some(p) = pointers.next_if(|p| p.tick == tick) {
+            let name = pointer_name(p.pointer);
+            match p.event {
+                PointerEvent::Down([x, y]) => write!(f, " +{name}@{x},{y}")?,
+                PointerEvent::Move([x, y]) => write!(f, " {name}@{x},{y}")?,
+                PointerEvent::Up => write!(f, " -{name}")?,
+            }
         }
         writeln!(f)?;
     }
@@ -234,6 +289,7 @@ impl FromStr for Replay {
             config,
             ticks: parsed.ticks,
             inputs: parsed.inputs,
+            pointers: parsed.pointers,
             checkpoints: parsed.checkpoints,
         })
     }
@@ -270,6 +326,7 @@ pub(crate) struct Parsed {
     pub content: Option<String>,
     pub settings: BTreeMap<String, String>,
     pub inputs: Vec<RecordedInput>,
+    pub pointers: Vec<RecordedPointer>,
     pub checkpoints: Vec<Checkpoint>,
     pub expects: Vec<Expect>,
 }
@@ -284,6 +341,7 @@ pub(crate) struct Parser {
     content: Option<String>,
     settings: BTreeMap<String, String>,
     inputs: Vec<RecordedInput>,
+    pointers: Vec<RecordedPointer>,
     checkpoints: Vec<Checkpoint>,
     /// Expectations by line, ranges not yet resolved against the length.
     expects: Vec<(usize, RawExpect)>,
@@ -304,6 +362,7 @@ impl Parser {
             content: None,
             settings: BTreeMap::new(),
             inputs: Vec::new(),
+            pointers: Vec::new(),
             checkpoints: Vec::new(),
             expects: Vec::new(),
             last_tick: None,
@@ -364,7 +423,7 @@ impl Parser {
                 .map_err(|message| kind.error(last_line, message))?;
         }
         let ticks = self.ticks.unwrap_or_else(|| {
-            let inputs = self.inputs.last().map(|i| i.tick + 1);
+            let inputs = self.last_tick.map(|tick| tick + 1);
             let checks = self.checkpoints.last().map(|c| c.tick);
             let expects = self.expects.iter().map(|(_, e)| e.last_tick()).max();
             inputs.max(checks).max(expects).unwrap_or(0)
@@ -383,6 +442,7 @@ impl Parser {
             content: self.content,
             settings: self.settings,
             inputs: self.inputs,
+            pointers: self.pointers,
             checkpoints: self.checkpoints,
             expects,
         })
@@ -473,7 +533,8 @@ impl Parser {
                     crate::diag::did_you_mean(crate::diag::suggest(key, keywords.iter().copied()));
                 return Err(format!(
                     "unknown line {other:?}{hint} (expected seed, tick_hz, ticks, content, \
-                     setting, check,{expect} or an input line such as \"60 +jump -left\")"
+                     setting, check,{expect} or an input line such as \"60 +jump -left\" \
+                     or \"60 +pointer@240,135\")"
                 ));
             }
         }
@@ -540,34 +601,97 @@ impl Parser {
             ));
         }
         self.after_end("input", tick, false)?;
-        let before = self.inputs.len();
+        let before = self.inputs.len() + self.pointers.len();
         for part in parts {
-            let edge = match part.chars().next() {
-                Some('+') => Edge::Press,
-                Some('-') => Edge::Release,
-                _ => {
-                    return Err(format!(
-                        "expected +action or -action at tick {tick}, got {part:?}"
-                    ));
-                }
+            let (edge, rest) = match part.chars().next() {
+                Some('+') => (Some(Edge::Press), &part[1..]),
+                Some('-') => (Some(Edge::Release), &part[1..]),
+                _ => (None, part),
             };
-            let action = &part[1..];
-            if action.is_empty() {
+            let (name, at) = match rest.split_once('@') {
+                Some((name, at)) => (name, Some(at)),
+                None => (rest, None),
+            };
+            if let Some(number) = pointer_number(name) {
+                let event = pointer_event(tick, part, edge, at)?;
+                let pointer = u8::try_from(number)
+                    .ok()
+                    .filter(|&n| usize::from(n) < MAX_POINTERS)
+                    .ok_or_else(|| {
+                        format!(
+                            "{part:?} at tick {tick}: there are {MAX_POINTERS} pointers, \
+                             pointer and pointer1 to pointer{}",
+                            MAX_POINTERS - 1
+                        )
+                    })?;
+                self.pointers.push(RecordedPointer {
+                    tick,
+                    pointer,
+                    event,
+                });
+                continue;
+            }
+            let Some(edge) = edge else {
+                return Err(format!(
+                    "expected +action, -action or a pointer (+pointer@X,Y, pointer@X,Y, \
+                     -pointer) at tick {tick}, got {part:?}"
+                ));
+            };
+            if at.is_some() {
+                return Err(format!(
+                    "{part:?} at tick {tick}: only pointers have a position (+pointer@X,Y)"
+                ));
+            }
+            if name.is_empty() {
                 return Err(format!("missing action name after {part:?} at tick {tick}"));
             }
             self.inputs.push(RecordedInput {
                 tick,
-                action: action.into(),
+                action: name.into(),
                 edge,
             });
         }
-        if self.inputs.len() == before {
+        if self.inputs.len() + self.pointers.len() == before {
             return Err(format!(
                 "tick {tick} has no inputs (expected e.g. \"{tick} +jump\")"
             ));
         }
         self.last_tick = Some(tick);
         Ok(())
+    }
+}
+
+/// A pointer token: `+pointer@X,Y`, `pointer@X,Y` or `-pointer`.
+fn pointer_event(
+    tick: u64,
+    part: &str,
+    edge: Option<Edge>,
+    at: Option<&str>,
+) -> Result<PointerEvent, String> {
+    let position = |at: &str| {
+        let parsed = at.split_once(',').and_then(|(x, y)| {
+            let (x, y) = (x.parse::<f32>().ok()?, y.parse::<f32>().ok()?);
+            (x.is_finite() && y.is_finite()).then_some([x, y])
+        });
+        parsed.ok_or_else(|| {
+            format!("{part:?} at tick {tick}: expected a position X,Y such as 240,135.5")
+        })
+    };
+    match (edge, at) {
+        (Some(Edge::Press), Some(at)) => Ok(PointerEvent::Down(position(at)?)),
+        (None, Some(at)) => Ok(PointerEvent::Move(position(at)?)),
+        (Some(Edge::Release), None) => Ok(PointerEvent::Up),
+        (Some(Edge::Press), None) => Err(format!(
+            "{part:?} at tick {tick}: a pointer goes down at a position: {part}@X,Y"
+        )),
+        (None, None) => Err(format!(
+            "{part:?} at tick {tick}: a pointer moves to a position: {part}@X,Y, \
+             or goes down (+) or up (-)"
+        )),
+        (Some(Edge::Release), Some(_)) => Err(format!(
+            "{part:?} at tick {tick}: a pointer goes up where it is; move it first \
+             (pointer@X,Y -pointer)"
+        )),
     }
 }
 
@@ -770,7 +894,8 @@ mod tests {
         );
         assert_eq!(
             bad(&format!("{head}1 jump\n")),
-            "line 5: expected +action or -action at tick 1, got \"jump\""
+            "line 5: expected +action, -action or a pointer (+pointer@X,Y, pointer@X,Y, \
+             -pointer) at tick 1, got \"jump\""
         );
         assert_eq!(
             bad(&format!("{head}1 +\n")),
@@ -817,6 +942,86 @@ mod tests {
             bad(&format!("keel-replay 1\nseed 1\ncheck 0 {zero}\n")),
             "line 3: missing \"tick_hz N\", \"ticks N\" (header lines go before the inputs)"
         );
+    }
+
+    #[test]
+    fn pointers_round_trip_through_text() {
+        let replay = Replay::new(SimConfig::new(1), 100)
+            .press(5, "fire")
+            .pointer(5, 0, PointerEvent::Down([240.0, 135.5]))
+            .pointer(6, 0, PointerEvent::Move([-3.25, 0.1]))
+            .pointer(6, 2, PointerEvent::Down([1.0, 2.0]))
+            .pointer(9, 0, PointerEvent::Up)
+            .pointer(9, 2, PointerEvent::Up);
+        let text = replay.to_string();
+        assert_eq!(
+            text,
+            "keel-replay 1\nseed 1\ntick_hz 60\nticks 100\n\
+             5 +fire +pointer@240,135.5\n6 pointer@-3.25,0.1 +pointer2@1,2\n\
+             9 -pointer -pointer2\n"
+        );
+        assert_eq!(text.parse::<Replay>().unwrap(), replay);
+        // Pointers alone make an input line, and `pointer0` is `pointer`.
+        let tap: Replay = "keel-replay 1\nseed 0\ntick_hz 60\nticks 3\n2 +pointer0@1,1 -pointer\n"
+            .parse()
+            .unwrap();
+        assert_eq!(
+            tap.pointers,
+            [
+                RecordedPointer {
+                    tick: 2,
+                    pointer: 0,
+                    event: PointerEvent::Down([1.0, 1.0])
+                },
+                RecordedPointer {
+                    tick: 2,
+                    pointer: 0,
+                    event: PointerEvent::Up
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn bad_pointer_tokens_say_what_is_expected() {
+        let head = "keel-replay 1\nseed 1\ntick_hz 60\nticks 10\n";
+        let cases = [
+            (
+                "1 +pointer",
+                "line 5: \"+pointer\" at tick 1: a pointer goes down at a position: +pointer@X,Y",
+            ),
+            (
+                "1 pointer",
+                "line 5: \"pointer\" at tick 1: a pointer moves to a position: pointer@X,Y, or goes down (+) or up (-)",
+            ),
+            (
+                "1 -pointer@3,4",
+                "line 5: \"-pointer@3,4\" at tick 1: a pointer goes up where it is; move it first (pointer@X,Y -pointer)",
+            ),
+            (
+                "1 +pointer@3",
+                "line 5: \"+pointer@3\" at tick 1: expected a position X,Y such as 240,135.5",
+            ),
+            (
+                "1 +pointer@3,NaN",
+                "line 5: \"+pointer@3,NaN\" at tick 1: expected a position X,Y such as 240,135.5",
+            ),
+            (
+                "1 +pointer4@3,4",
+                "line 5: \"+pointer4@3,4\" at tick 1: there are 4 pointers, pointer and pointer1 to pointer3",
+            ),
+            (
+                "1 +fire@3,4",
+                "line 5: \"+fire@3,4\" at tick 1: only pointers have a position (+pointer@X,Y)",
+            ),
+            (
+                "10 -pointer",
+                "line 5: input at tick 10 is never applied: the replay ends after 10 ticks",
+            ),
+        ];
+        for (line, message) in cases {
+            assert_eq!(bad(&format!("{head}{line}\n")), message, "{line}");
+        }
     }
 
     #[test]

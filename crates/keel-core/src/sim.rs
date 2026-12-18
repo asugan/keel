@@ -4,10 +4,10 @@ use std::collections::BTreeMap;
 use std::str::FromStr;
 
 use crate::error::name_list;
-use crate::input::{Action, ActionRef, Actions, Edge, Input, InputState};
-use crate::replay::{RecordedInput, Replay};
+use crate::input::{Action, ActionRef, Actions, Edge, Input, InputState, PointerEvent};
+use crate::replay::{RecordedInput, RecordedPointer, Replay};
 use crate::state::{Change, Checkpoint, Difference, Divergence, Inspector, State, StateHasher};
-use crate::{Rng, SimError, Value};
+use crate::{MAX_POINTERS, Rng, SimError, Value};
 
 /// Everything besides input that decides how a simulation runs. Recording
 /// this with the input is enough to replay a run.
@@ -208,8 +208,11 @@ pub struct Session<S> {
     tick: u64,
     input: InputState,
     scheduled: BTreeMap<u64, Vec<(Action, Edge)>>,
+    scheduled_pointers: BTreeMap<u64, Vec<(u8, PointerEvent)>>,
     /// Every edge that changed the input, in the order applied.
     recorded: Vec<(u64, Action, Edge)>,
+    /// Every pointer event that changed the input, in the order applied.
+    recorded_pointers: Vec<RecordedPointer>,
     /// Take a checkpoint when the tick is a multiple of this; 0 for never.
     checkpoint_every: u64,
     /// Checkpoints taken so far, by tick.
@@ -261,7 +264,9 @@ impl<S: Simulation> Session<S> {
             tick: 0,
             input: InputState::default(),
             scheduled: BTreeMap::new(),
+            scheduled_pointers: BTreeMap::new(),
             recorded: Vec::new(),
+            recorded_pointers: Vec::new(),
             checkpoint_every,
             checkpoints: Vec::new(),
             expected: BTreeMap::new(),
@@ -307,6 +312,15 @@ impl<S: Simulation> Session<S> {
             }
             session.schedule(input.tick, input.action.as_str(), input.edge)?;
         }
+        for p in &replay.pointers {
+            if p.tick >= replay.ticks {
+                return Err(SimError::InputAfterEnd {
+                    tick: p.tick,
+                    ticks: replay.ticks,
+                });
+            }
+            session.schedule_pointer(p.tick, p.pointer, p.event)?;
+        }
         Ok(session)
     }
 
@@ -346,13 +360,14 @@ impl<S: Simulation> Session<S> {
                     edge,
                 })
                 .collect(),
+            pointers: self.recorded_pointers.clone(),
         }
     }
 
-    /// Inputs applied so far that changed something (the length of
-    /// [`Session::replay`]'s `inputs`).
+    /// Inputs applied so far that changed something, actions and pointers
+    /// (the lengths of [`Session::replay`]'s `inputs` and `pointers`).
     pub fn inputs_applied(&self) -> usize {
-        self.recorded.len()
+        self.recorded.len() + self.recorded_pointers.len()
     }
 
     /// Ticks run so far, which is also the index of the next tick.
@@ -387,12 +402,20 @@ impl<S: Simulation> Session<S> {
     }
 
     /// A hash of the state now: the tick, the generator, the held actions
-    /// and the registered fields.
+    /// and pointers and the registered fields.
     pub fn checkpoint(&self) -> Checkpoint {
         let mut hasher = StateHasher::new();
         hasher.word(self.tick);
         hasher.word(self.rng.state());
         hasher.word(self.input.held_bits());
+        // Nothing while no pointer is down, so runs without pointers hash
+        // as they did before pointers existed.
+        for (id, position, start) in self.input.held_pointers() {
+            hasher.word(u64::from(id));
+            for [x, y] in [position, start] {
+                hasher.word(u64::from(x.to_bits()) << 32 | u64::from(y.to_bits()));
+            }
+        }
         hasher.sim(&self.sim);
         Checkpoint {
             tick: self.tick,
@@ -445,6 +468,11 @@ impl<S: Simulation> Session<S> {
             "@held",
             baseline.held_names().into(),
             self.held_names().into(),
+        );
+        differs(
+            "@pointers",
+            baseline.held_pointers().into(),
+            self.held_pointers().into(),
         );
         differs("@rng", baseline.rng.state().into(), self.rng.state().into());
         changes.extend(baseline.state().diff(&self.state()));
@@ -512,6 +540,16 @@ impl<S: Simulation> Session<S> {
             .join(" ")
     }
 
+    /// The pointers held during the last tick, as `id@x,y` (where it is)
+    /// space-separated.
+    fn held_pointers(&self) -> String {
+        self.input
+            .held_pointers()
+            .map(|(id, [x, y], _)| format!("{id}@{x},{y}"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
     /// Takes a checkpoint now if one is due or expected.
     fn at_tick_boundary(&mut self) {
         let tick = self.tick;
@@ -574,11 +612,71 @@ impl<S: Simulation> Session<S> {
         self.schedule(self.tick, action, Edge::Release)
     }
 
-    /// Releases every action at the start of the next tick, e.g. when the
-    /// window loses focus and key-up events will not arrive.
+    /// Releases every action and pointer at the start of the next tick,
+    /// e.g. when the window loses focus and key-up events will not arrive.
     pub fn release_all(&mut self) {
         let edges = self.scheduled.entry(self.tick).or_default();
         edges.extend(self.actions.iter().map(|a| (a, Edge::Release)));
+        let pointers = self.scheduled_pointers.entry(self.tick).or_default();
+        pointers.extend((0..MAX_POINTERS as u8).map(|id| (id, PointerEvent::Up)));
+    }
+
+    /// Puts pointer `id` down at `position` (in the game's units) at the
+    /// start of the next tick.
+    pub fn pointer_down(&mut self, id: u8, position: [f32; 2]) -> Result<(), SimError> {
+        self.schedule_pointer(self.tick, id, PointerEvent::Down(position))
+    }
+
+    /// Moves pointer `id` to `position` at the start of the next tick. Only
+    /// the last move before a tick counts.
+    pub fn pointer_move(&mut self, id: u8, position: [f32; 2]) -> Result<(), SimError> {
+        self.schedule_pointer(self.tick, id, PointerEvent::Move(position))
+    }
+
+    /// Lifts pointer `id` at the start of the next tick.
+    pub fn pointer_up(&mut self, id: u8) -> Result<(), SimError> {
+        self.schedule_pointer(self.tick, id, PointerEvent::Up)
+    }
+
+    /// Applies `event` to pointer `id` at the start of tick `tick`, after the
+    /// pointer input already scheduled there. A move right after another
+    /// move of the same pointer replaces it, so a mouse that sends many
+    /// moves per tick records one. Fails for `id` of [`MAX_POINTERS`] or
+    /// more and positions that are not finite.
+    pub fn schedule_pointer(
+        &mut self,
+        tick: u64,
+        id: u8,
+        event: PointerEvent,
+    ) -> Result<(), SimError> {
+        if tick < self.tick {
+            return Err(SimError::PastTick {
+                tick,
+                next: self.tick,
+            });
+        }
+        if usize::from(id) >= MAX_POINTERS {
+            return Err(SimError::BadPointer(format!(
+                "pointer {id} does not exist: there are {MAX_POINTERS}, numbered from 0"
+            )));
+        }
+        if let PointerEvent::Down(at) | PointerEvent::Move(at) = event
+            && !at.iter().all(|v| v.is_finite())
+        {
+            return Err(SimError::BadPointer(format!(
+                "pointer {id} at {at:?}: positions must be finite"
+            )));
+        }
+        let events = self.scheduled_pointers.entry(tick).or_default();
+        if let PointerEvent::Move(_) = event
+            && let Some(last) = events.iter_mut().rev().find(|(p, _)| *p == id)
+            && let PointerEvent::Move(_) = last.1
+        {
+            last.1 = event;
+        } else {
+            events.push((id, event));
+        }
+        Ok(())
     }
 
     /// Applies `edge` to `action` at the start of tick `tick`.
@@ -607,6 +705,17 @@ impl<S: Simulation> Session<S> {
             for (action, edge) in edges {
                 if state.apply(action, edge) {
                     self.recorded.push((index, action, edge));
+                }
+            }
+        }
+        if let Some(events) = self.scheduled_pointers.remove(&index) {
+            for (pointer, event) in events {
+                if state.apply_pointer(pointer, event) {
+                    self.recorded_pointers.push(RecordedPointer {
+                        tick: index,
+                        pointer,
+                        event,
+                    });
                 }
             }
         }

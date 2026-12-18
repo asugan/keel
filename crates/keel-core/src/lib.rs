@@ -45,8 +45,10 @@ pub use clock::FixedClock;
 pub use diag::{Code, Diagnostic};
 pub use error::SimError;
 pub use geom::{Circle, Rect};
-pub use input::{Action, ActionRef, Actions, Edge, Input, MAX_ACTIONS};
-pub use replay::{RecordedInput, Replay};
+pub use input::{
+    Action, ActionRef, Actions, Edge, Input, MAX_ACTIONS, MAX_POINTERS, Pointer, PointerEvent,
+};
+pub use replay::{RecordedInput, RecordedPointer, Replay};
 pub use rng::Rng;
 pub use scenario::{Expectations, Failure, Scenario};
 pub use sheet::{ClipRange, SheetData, SheetFrame};
