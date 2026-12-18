@@ -170,6 +170,9 @@ From a game root, run `keel context` to list files with line counts, dependency 
 Look up a topic or symbol offline. `keel docs` embeds [docs/api.md](docs/api.md) from the checkout that built the CLI, not the latest online manual. Use the CLI built from your game's Keel checkout. The JSON includes the workspace version and a short summary; `--example` adds a tested Rust snippet (with rustdoc setup hidden) or a complete scenario file for the starter game.
 
 ```sh
+keel diagnose E402            # meaning, next step and related example
+keel diagnose failure.json    # failed run's stdout, or - for stdin
+keel docs replay --example    # record and check a session
 keel docs                     # list topics
 keel docs Draw::ring          # short reference
 keel docs camera --example    # camera and HUD

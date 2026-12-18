@@ -17,6 +17,8 @@ $ echo $?
 
 Successful runs print nothing on stderr.
 
+Run `keel diagnose E402` for the meaning, original exit status and a next step. `keel diagnose failure.json` (or `keel diagnose -` for stdin) reads the failed run's stdout and includes its message. For `verify` this explains the top-level failure; pass individual `failed[].error_code` values to look up other failures. A successful lookup exits 0 and puts the original code in `code`, not `error_code`.
+
 ## Exit status
 
 | Status | Codes | Meaning | What to do |
@@ -91,7 +93,7 @@ Codes never change meaning. Messages may be reworded; match on the code, not the
 | E311 | `BAD_ASSET` | An image or sprite sheet the game loads is invalid: a PNG that does not decode or is larger than 2048×2048, JSON that does not parse, or metadata outside the [export contract](asset-pipeline.md): an empty or out-of-bounds rectangle, a rotated or trimmed frame, a missing or zero duration, `meta.image` or `meta.size` not matching the PNG, a clip without a name, named twice, out of range or not played `forward`; or a sound that is not a WAV file Keel plays (compressed, more than two channels, a rate outside 8–192 kHz, a truncated chunk, no samples). The file, line and field are named. |
 | E312 | `BAD_IMAGE` | `keel image compare`: a PNG that does not decode, two images of different sizes, or a `--region` that is empty or reaches outside the image. The file and the sizes or region are named. |
 | E313 | `BAD_BALANCE` | A `--balance` file is empty or a line is not `NAME=VALUE` or repeats a name. Unknown settings and invalid values use E205 and E206. |
-| E314 | `BAD_REPORT` | `keel inspect`: malformed or failed game report, missing checkpoint or state, or incompatible snapshots. Capture both with `--fields '*'` and the same seed, settings, tick rate and content, earlier tick first. |
+| E314 | `BAD_REPORT` | `keel diagnose`: not a failed schema 1 report with a known code and message. `keel inspect`: malformed or failed game report, missing checkpoint or state, or incompatible snapshots. Capture both with `--fields '*'` and the same seed, settings, tick rate and content, earlier tick first. |
 
 ### E4xx — a check failed (exit 1)
 

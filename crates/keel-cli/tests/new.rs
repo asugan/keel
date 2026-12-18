@@ -95,6 +95,17 @@ fn a_new_project_passes_its_own_checks() {
     let line = example.lines().position(|s| s == expected).unwrap() + 1;
     let fail = run(&example.replace(expected, "expect 76 score = 0"));
     assert_eq!(fail.status.code(), Some(1));
+    std::fs::write(dir.join("failure.json"), fail.stdout).unwrap();
+    let diagnosis = keel(&dir, &["diagnose", "failure.json"]);
+    assert_eq!(diagnosis.status, 0, "{}", diagnosis.stderr);
+    assert_eq!(diagnosis.json["code"], "E402");
+    assert_eq!(diagnosis.json["docs"], "keel docs scenario --example");
+    assert!(
+        diagnosis.json["message"]
+            .as_str()
+            .unwrap()
+            .contains(&format!("{path}:{line}:"))
+    );
     let stderr = String::from_utf8(fail.stderr).unwrap();
     assert!(
         stderr.contains(&format!(

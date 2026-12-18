@@ -94,6 +94,32 @@ assert_eq!(session.state().get("player.x"), Some(&Value::F32(60.0)));
 assert_eq!(session.sim().x, 60.0);
 ```
 
+## Replays
+
+<!-- docs: replay replays record checkpoints without_checkpoints -->
+
+`Session::replay()` records the inputs and checkpoints. `Replay::run` checks them against the current simulation. For an intentional input edit, call `without_checkpoints()` first; don't discard checks when investigating divergence.
+
+```rust
+# use keel_app::{Inspector, Setup, Simulation, Tick};
+# struct World(u64);
+# impl Simulation for World {
+#     const ACTIONS: &'static [&'static str] = &["right"];
+#     fn new(_: &mut Setup<'_>) -> Self { Self(0) }
+#     fn step(&mut self, t: &mut Tick<'_>) { if t.input.held("right") { self.0 += 1 } }
+#     fn inspect(&self, s: &mut Inspector<'_>) { s.field("x", self.0) }
+# }
+use keel_app::{Replay, Session, SimConfig};
+
+let mut session = Session::<World>::new(SimConfig::new(7)).unwrap();
+session.press("right").unwrap();
+session.run(120);
+let text = session.replay().to_string();
+let replay: Replay = text.parse().unwrap();
+let again = replay.run::<World>().unwrap();
+assert_eq!(again.state(), session.state());
+```
+
 ## Scenarios
 
 <!-- docs: scenario scenarios expect -->

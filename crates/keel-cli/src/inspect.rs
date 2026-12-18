@@ -8,15 +8,19 @@ use crate::Output;
 
 type Fields = Map<String, Value>;
 
-fn load(path: &str) -> Result<Value, Diagnostic> {
+pub(crate) fn read_report(path: &str) -> Result<Value, Diagnostic> {
     let bytes = if path == "-" {
         io::read_to_string(io::stdin())
     } else {
         fs::read_to_string(path)
     }
     .map_err(|e| Diagnostic::new(Code::READ_FAILED, format!("{path}: {e}")))?;
-    let report: Value = serde_json::from_str(&bytes)
-        .map_err(|e| Diagnostic::new(Code::BAD_REPORT, format!("{path}:{}: {e}", e.line())))?;
+    serde_json::from_str(&bytes)
+        .map_err(|e| Diagnostic::new(Code::BAD_REPORT, format!("{path}:{}: {e}", e.line())))
+}
+
+fn load(path: &str) -> Result<Value, Diagnostic> {
+    let report = read_report(path)?;
     let bad = |msg: &str| Diagnostic::new(Code::BAD_REPORT, format!("{path}:1: {msg}"));
     if report["schema"] != 1
         || !report["error_code"].is_null()

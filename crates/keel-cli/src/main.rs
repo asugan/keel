@@ -21,6 +21,7 @@ mod bench;
 mod bench_scope;
 mod build;
 mod context;
+mod diagnose;
 mod docs;
 mod image;
 mod inspect;
@@ -54,6 +55,7 @@ const USAGE: &str = "\
 Usage: keel new PATH [options]
        keel context [TERM]
        keel inspect REPORT [--fields LIST] [--since REPORT]
+       keel diagnose CODE|REPORT|-
        keel docs [TOPIC [--example]]
        keel web <build|serve|run> [options]
        keel verify [NAME...] [options]
@@ -76,6 +78,7 @@ keel inspect      Summarize a game JSON report captured with --fields '*' (- for
   --fields LIST         comma-separated fields or groups, * for all
   --since REPORT        show only changes from an earlier game report
 
+keel diagnose     Explain a code or failed JSON report (- for stdin) and suggest a next step
 keel docs         List game API topics embedded in this build of Keel
   TOPIC                 show a short reference by topic or symbol (camera, Draw::ring)
   --example             include the topic's tested example
@@ -202,12 +205,17 @@ fn main() -> ExitCode {
             args::ServeArgs::parse(rest).and_then(|a| serve::command(&a))
         }
         ["web", "run", rest @ ..] => args::RunArgs::parse(rest).and_then(|a| run::command(&a)),
-        ["new" | "docs" | "context" | "inspect", "-h" | "--help", ..] => {
+        [
+            "new" | "diagnose" | "docs" | "context" | "inspect",
+            "-h" | "--help",
+            ..,
+        ] => {
             println!("{USAGE}");
             return ExitCode::SUCCESS;
         }
         ["inspect", rest @ ..] => inspect::command(rest),
         ["context", rest @ ..] => context::command(rest),
+        ["diagnose", rest @ ..] => diagnose::command(rest),
         ["docs", rest @ ..] => docs::command(rest),
         ["new", rest @ ..] => args::NewArgs::parse(rest).and_then(|a| new::command(&a)),
         ["verify", "-h" | "--help", ..] => {
@@ -255,7 +263,8 @@ fn main() -> ExitCode {
                 [command, ..] => keel_core::diag::suggest(
                     command,
                     [
-                        "new", "context", "inspect", "docs", "web", "verify", "bench", "image",
+                        "new", "context", "inspect", "diagnose", "docs", "web", "verify", "bench",
+                        "image",
                     ],
                 )
                 .map_or_else(String::new, |s| format!("; did you mean \"{s}\"?")),
@@ -264,7 +273,7 @@ fn main() -> ExitCode {
             Err(Diagnostic::new(
                 Code::UNKNOWN_OPTION,
                 format!(
-                    "unknown command: keel {}{hint} (expected keel new, keel context, keel inspect, keel docs, keel web build|serve|run, \
+                    "unknown command: keel {}{hint} (expected keel new, keel context, keel inspect, keel diagnose, keel docs, keel web build|serve|run, \
                      keel verify, keel bench run|check|trace or keel image compare)",
                     args.join(" ")
                 ),
