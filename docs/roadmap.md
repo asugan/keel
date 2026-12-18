@@ -83,6 +83,8 @@ Prioritize the most expensive tasks observed in Phase 4. Command names below are
 
 ## Phase 6 — Comparative benchmarks
 
+Sprint plans: [6A — Keel vs Phaser pilot](sprint-6a.md) → [6B — four-engine comparison](sprint-6b.md) → [6C — sustained development and handoff](sprint-6c.md).
+
 - [ ] Create equivalent fixtures and acceptance tests for Keel, Defold, Phaser and Godot.
 - [ ] Cover project creation, movement, animation, enemies, collision, HUD, game over, bug repair, mobile layout and web delivery.
 - [ ] Pin the model, task prompts, environment, budgets and repetition count. Separate fresh-project and incremental tasks.
