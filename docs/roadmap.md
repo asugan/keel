@@ -2,7 +2,7 @@
 
 [Strategy and measurement targets](agent-native-report.md) · [Current usage](../README.md)
 
-**Next milestone (Phase 5):** reduce agent context and debugging costs. Use [Last Ember](games/last-ember.md) and the [Phase 4 measurements](agent-native-report.md#phase-47-last-ember) as a baseline.
+**In progress (Phase 5):** reduce agent context and debugging costs. Use [Last Ember](games/last-ember.md) and the [Phase 4 measurements](agent-native-report.md#phase-47-last-ember) as a baseline.
 
 Checked items describe capabilities present in the reviewed working tree. Unchecked items are proposed work or verification still to record. Phase numbers indicate dependencies, not release dates. Close a phase with reproducible evidence, not a demo that needs someone watching it.
 
@@ -71,7 +71,7 @@ Build the smallest complete loop first: **input → tick → inspect → assert 
 
 Prioritize the most expensive tasks observed in Phase 4. Command names below are proposals.
 
-- [ ] `keel context`: bounded summaries, relevant dependencies, files and tests.
+- [x] `keel context [TERM]`: game file map or line matches, dependency declarations and check names in under 4 KiB, with separate space for scenarios and tests. On Last Ember the map took 634 bytes; `keel context score` returned all eight source and seven scenario matches in 1,133 bytes. Agent savings still need the exit comparison.
 - [ ] `keel inspect`: field selection, scene summaries and state differences since a checkpoint.
 - [ ] `keel diagnose` and `keel docs`: actionable errors and focused, tested examples.
 - [x] Tolerant, regional visual diffs, brought forward for B02's hidden acceptance checks: `keel image compare ACTUAL EXPECTED [--region X,Y,W,H] [--tolerance N] [--diff PATH]` compares two PNGs (any colour type, read as RGBA8) of the same size with a per-channel tolerance (default 1, alpha included). The JSON line gives the pixels compared and differing, the largest difference, the first difference row by row with both values, and the bounds of all of them; `--diff` writes them in magenta over a pale grey of the expected image, darkened outside the region. New codes `E312` (bad PNG, sizes or region) and `E407` (pixels differ). On the `mage` example, ticks 57 and 70 differ in the label and around the sprite (bounds 426,228,108,96 in a 400,200,160,140 region) and not to the right of it.

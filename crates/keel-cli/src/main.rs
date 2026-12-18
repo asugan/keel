@@ -20,6 +20,7 @@ mod bench;
 #[cfg(target_os = "linux")]
 mod bench_scope;
 mod build;
+mod context;
 mod docs;
 mod image;
 mod new;
@@ -50,6 +51,7 @@ impl<T, E: std::fmt::Display> Coded<T> for Result<T, E> {
 }
 const USAGE: &str = "\
 Usage: keel new PATH [options]
+       keel context [TERM]
        keel docs [TOPIC [--example]]
        keel web <build|serve|run> [options]
        keel verify [NAME...] [options]
@@ -64,6 +66,9 @@ keel new PATH     Create a game project in PATH (new or empty) with
                         rust-toolchain.toml are copied
   --no-git              do not run git init (skipped anyway inside a
                         git repository; \"git\" in the output says which)
+
+keel context      Map game files, dependencies and checks from the game root
+  TERM                  show matching lines instead of file sizes (ASCII case insensitive)
 
 keel docs         List game API topics embedded in this build of Keel
   TOPIC                 show a short reference by topic or symbol (camera, Draw::ring)
@@ -191,10 +196,11 @@ fn main() -> ExitCode {
             args::ServeArgs::parse(rest).and_then(|a| serve::command(&a))
         }
         ["web", "run", rest @ ..] => args::RunArgs::parse(rest).and_then(|a| run::command(&a)),
-        ["new" | "docs", "-h" | "--help", ..] => {
+        ["new" | "docs" | "context", "-h" | "--help", ..] => {
             println!("{USAGE}");
             return ExitCode::SUCCESS;
         }
+        ["context", rest @ ..] => context::command(rest),
         ["docs", rest @ ..] => docs::command(rest),
         ["new", rest @ ..] => args::NewArgs::parse(rest).and_then(|a| new::command(&a)),
         ["verify", "-h" | "--help", ..] => {
@@ -241,7 +247,7 @@ fn main() -> ExitCode {
                     .map_or_else(String::new, |s| format!("; did you mean \"image {s}\"?")),
                 [command, ..] => keel_core::diag::suggest(
                     command,
-                    ["new", "docs", "web", "verify", "bench", "image"],
+                    ["new", "context", "docs", "web", "verify", "bench", "image"],
                 )
                 .map_or_else(String::new, |s| format!("; did you mean \"{s}\"?")),
                 _ => String::new(),
@@ -249,7 +255,7 @@ fn main() -> ExitCode {
             Err(Diagnostic::new(
                 Code::UNKNOWN_OPTION,
                 format!(
-                    "unknown command: keel {}{hint} (expected keel new, keel web build|serve|run, \
+                    "unknown command: keel {}{hint} (expected keel new, keel context, keel docs, keel web build|serve|run, \
                      keel verify, keel bench run|check|trace or keel image compare)",
                     args.join(" ")
                 ),
