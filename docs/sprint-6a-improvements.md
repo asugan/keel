@@ -1,6 +1,6 @@
 # After 6A v3 — Scenario authoring, API discovery and build time
 
-**Status: item 1 implemented; items 2–5 planned.** [Pilot findings](../bench/pilot/results-v3/RESULTS.md) · [Phase 6](roadmap.md#phase-6--comparative-benchmarks) · [6B](sprint-6b.md)
+**Status: items 1–2 implemented; items 3–5 planned.** [Pilot findings](../bench/pilot/results-v3/RESULTS.md) · [Phase 6](roadmap.md#phase-6--comparative-benchmarks) · [6B](sprint-6b.md)
 
 Goal: help a fresh agent write and verify a change without guessing state or searching the entire engine. Items 1–4 improve the game developer experience. Item 5 is a separate benchmark infrastructure experiment. Neither replaces independent proxy usage verification or authorizes a paid campaign.
 
@@ -19,9 +19,11 @@ Try `cargo run -q -p keel-app --example mover -- --scenario crates/keel-app/exam
 
 Evidence: four sessions looked for `keel.toml` despite the existing `keel context` command.
 
-- [ ] Inspect `crates/keel-cli/src/context.rs` and the generated template. Surface `keel context` in the shortest useful place. Identify `Cargo.toml`, `keel.verify`, simulation, view and scenario files by role. Avoid duplicating a full file list in every prompt.
-- [ ] Derive paths from the project, not one benchmark layout. Distinguish the generated game from the engine dependency. Do not add a dummy configuration file.
-- [ ] **Accept when:** a generated project and a renamed fixture both resolve real files and verification commands, including from a nested directory or with a clear root diagnostic. Run `./dev verify new-project`. Record initial context size and failed discovery calls in the follow-up.
+- [x] Inspect `crates/keel-cli/src/context.rs` and the generated template. Surface `keel context` in the shortest useful place. Identify `Cargo.toml`, `keel.verify`, simulation, view and scenario files by role. Avoid duplicating a full file list in every prompt.
+- [x] Derive paths from the project, not one benchmark layout. Distinguish the generated game from the engine dependency. Do not add a dummy configuration file.
+- [x] **Accept when:** a generated project and a renamed fixture both resolve real files and verification commands, including from a nested directory or with a clear root diagnostic. Run `./dev verify new-project`. Record initial context size and failed discovery calls in the follow-up.
+
+Local baseline vs candidate (`keel new coin-game --no-git`, same checkout path, bytes including final newline): generated `AGENTS.md` 2,859 → 2,793; on-demand `keel context` 383 → 664. Both fixture probes resolved the map on the first call. These are not agent measurements. In the fresh-session follow-up, record full initial context size and failed discovery calls per session; v3 had five failed `keel.toml` lookups across four sessions (05, 12, 13, 17).
 
 ## 3. P1 — Keep API lookups focused
 

@@ -1,6 +1,6 @@
 # {{name}}
 
-A game built with Keel. Every change must be checkable without anyone watching the screen.
+Start with `keel context` for game files and checks. `Cargo.toml` declares Keel as a dependency. Every change must be checkable headlessly.
 
 ## Before finishing any change
 
@@ -13,8 +13,7 @@ keel verify
 
 ## Files
 
-- `src/sim.rs`: state and rules, a `Simulation`. Fixed ticks, named `ACTIONS` and `SETTINGS`.
-- `src/view.rs`: drawing, a `Game`. Reads the simulation each frame, draws it with `Draw` and maps keys to actions.
+- `Simulation`: fixed ticks, named `ACTIONS` and `SETTINGS`. `Game`: draw with `Draw` and map keys to actions.
 - `assets/sprites/NAME.png` + `NAME.json`: sprite sheets (Aseprite JSON Array export with tags), loaded with `sheet!("NAME")`.
 - `assets/sounds/NAME.wav`: sounds, loaded with `ctx.add_sound(sound!("NAME"))?`, declared in the simulation's `SOUNDS` and played with `tick.play("NAME")`.
 - `scenarios/*.scenario`: input at exact ticks plus expectations on state fields.
@@ -35,6 +34,6 @@ keel image compare target/shot.png target/old.png --diff target/diff.png  # chan
 
 - Game state and rules go in the simulation; the view only draws. Never read the clock or use unseeded randomness: use `tick.dt32()` and `tick.rng`. Use `Circle`, `Rect` and `geom` instead of `f32::hypot`, `sin`, `cos` and `atan2`, which differ between desktop and browser.
 - Register every field later ticks depend on in `inspect`. Check behaviour by asserting on fields, not with prints.
-- Give each new behaviour a scenario, or a `Session` test in `src/sim.rs`, and add new scenario files to `keel.verify`. Scenario format: `keel-scenario 1`, optional `seed N` and `ticks N`, input lines `TICK +action -action` (mouse and touch: `+pointer@X,Y`, `pointer@X,Y`, `-pointer`), and `expect TICKS FIELD OP VALUE [within T]` checked after that many ticks (`expect 76 score = 1`, `expect 0..=end player.y >= 0`, `expect 90 @sound.coin = 1` for times played).
+- Give each new behaviour a scenario, or a `Session` test, and add new scenario files to `keel.verify`. Scenario format: `keel-scenario 1`, optional `seed N` and `ticks N`, input lines `TICK +action -action` (mouse and touch: `+pointer@X,Y`, `pointer@X,Y`, `-pointer`), and `expect TICKS FIELD OP VALUE [within T]` checked after that many ticks (`expect 76 score = 1`, `expect 0..=end player.y >= 0`, `expect 90 @sound.coin = 1` for times played).
 - Failures print `error[CODE]: file:line: message`. A failing expectation names the first failing tick. Use `--compare OTHER.scenario` to find where two runs first differ.
 - `keel docs` lists API topics; `keel docs camera --example` shows tested usage. Full API: `{{keel}}/docs/api.md`. Error codes: `{{keel}}/docs/diagnostics.md`.

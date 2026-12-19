@@ -69,3 +69,56 @@ fn context_keeps_test_evidence_when_source_overflows() {
     assert_eq!(run(&["absent"])["source"]["rows"], serde_json::json!([]));
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn nested_map_tracks_roles_not_starter_names() {
+    let root = std::env::temp_dir().join(format!("keel-renamed-{}", std::process::id()));
+    let nested = root.join("src/game");
+    fs::create_dir_all(&nested).unwrap();
+    fs::create_dir_all(root.join("tests")).unwrap();
+    for (path, text) in [
+        (
+            "Cargo.toml",
+            "[dependencies]\nkeel-app = { path = 'engine' }",
+        ),
+        (
+            "keel.verify",
+            "keel-verify 1\nfinish: cargo run -- --scenario tests/end.scenario",
+        ),
+        (
+            "src/game/world.rs",
+            "impl keel_core::Simulation for World {}",
+        ),
+        ("src/art.rs", "impl keel_app::Game for Screen {}"),
+        ("tests/end.scenario", "keel-scenario 1\nticks 2"),
+        ("engine/src/lib.rs", "impl Game for Dependency {}"),
+    ] {
+        let file = root.join(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    }
+    let out = Command::new(env!("CARGO_BIN_EXE_keel"))
+        .current_dir(&nested)
+        .arg("context")
+        .output()
+        .unwrap();
+    assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+    let map: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(map["root"], "../..");
+    assert_eq!(
+        map["source"]["rows"],
+        serde_json::json!([
+            "src/art.rs: view, 1 lines",
+            "src/game/world.rs: simulation, 1 lines"
+        ])
+    );
+    assert_eq!(
+        map["tests"]["rows"][0],
+        "tests/end.scenario: scenario, 2 lines"
+    );
+    assert_eq!(
+        map["commands"]["rows"][0],
+        "finish: cargo run -- --scenario tests/end.scenario"
+    );
+    fs::remove_dir_all(root).unwrap();
+}

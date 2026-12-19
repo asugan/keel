@@ -67,6 +67,32 @@ fn a_new_project_passes_its_own_checks() {
     let agents = std::fs::read_to_string(dir.join("AGENTS.md")).unwrap();
     assert!(!agents.contains("{{"), "placeholders left: {agents}");
 
+    assert!(agents.contains("keel context"));
+    let map = keel(&dir.join("src"), &["context"]);
+    assert_eq!(map.status, 0, "{}", map.stderr);
+    assert_eq!(map.json["root"], "..");
+    assert_eq!(map.json["manifest"], "Cargo.toml");
+    assert_eq!(map.json["verification"], "keel.verify");
+    for (section, prefix) in [
+        ("source", "src/sim.rs: simulation,"),
+        ("source", "src/view.rs: view,"),
+        ("tests", "scenarios/coin.scenario: scenario,"),
+        (
+            "commands",
+            "coin: cargo run -q -- --scenario scenarios/coin.scenario",
+        ),
+    ] {
+        assert!(
+            map.json[section]["rows"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| row.as_str().unwrap().starts_with(prefix)),
+            "{}",
+            map.json
+        );
+    }
+
     let verify = keel(&dir, &["verify"]);
     assert_eq!(verify.status, 0, "{}\n{}", verify.json, verify.stderr);
     let passed: Vec<_> = verify.json["passed"].as_array().unwrap().clone();
