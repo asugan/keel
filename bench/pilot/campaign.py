@@ -13,7 +13,7 @@ from report import report as reconcile
 
 HERE = Path(__file__).resolve().parent
 PILOT = ROOT / 'target/pilot'
-MODEL = 'openai/gpt-6-luna'
+MODEL = 'cliproxy-openai/gpt-6-luna'
 THINKING = 'xhigh'
 STOP = 1_000_000
 ENV = {'VK_ICD_FILENAMES': '/usr/share/vulkan/icd.d/lvp_icd.json', 'WGPU_BACKEND': 'vulkan'}

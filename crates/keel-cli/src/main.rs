@@ -98,7 +98,7 @@ keel verify       Run the project's required checks, listed in keel.verify
 keel bench run TASK   Give an agent (pi) a task in a fresh copy of the
                       project (or a game from keel new), check its result,
                       write trace.json
-  --model PATTERN       the agent's model (default: openai/gpt-6-luna)
+  --model PATTERN       the agent's model (default: cliproxy-openai/gpt-6-luna)
   --thinking LEVEL      the agent's thinking level (default: xhigh)
   --env KEY=VALUE       environment for the agent and the checks (repeatable)
   --timeout SECS        limit for the agent (default 1800)

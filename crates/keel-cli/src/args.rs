@@ -137,7 +137,7 @@ impl BenchRunArgs {
         let mut bench = Self {
             task: PathBuf::new(),
             agent: "pi".into(),
-            model: "openai/gpt-6-luna".into(),
+            model: "cliproxy-openai/gpt-6-luna".into(),
             thinking: "xhigh".into(),
             env: Vec::new(),
             timeout: crate::bench::DEFAULT_TIMEOUT,

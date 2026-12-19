@@ -58,14 +58,11 @@ for path in [work, session, '/dev', home/'.cargo', home/'.npm', home/'.pi/agent/
 # No global packages, skill configuration, prior session history or trust list.
 config = Path(tempfile.mkdtemp(prefix='pilot-pi-', dir='/tmp'))
 allow(config, rights.value)
-# Pi takes a directory lock at the resolved auth path.
-allow(home/'.pi/agent', (1 << 4) | (1 << 7))
+# CLIProxy is configured in models.json. Leave Pi's OAuth store private.
 os.environ['PI_CODING_AGENT_DIR'] = str(config)
-for name in ['AGENTS.md', 'models.json', 'auth.json']:
+for name in ['AGENTS.md', 'models.json']:
     original = home/'.pi/agent'/name
-    # Pi persists OAuth refreshes in place. Grant WRITE_FILE only on that
-    # existing file, not creation, replacement or writes to other settings.
-    allow(original, read | 2 if name == 'auth.json' else read)
+    allow(original, read)
     if not (config/name).exists():
         (config/name).symlink_to(original)
 if (work/'Cargo.toml').exists():

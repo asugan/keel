@@ -1173,7 +1173,7 @@ mod tests {
     #[test]
     fn benchmark_pi_defaults_can_be_overridden_for_one_run() {
         for (args, model, thinking) in [
-            (&["task"][..], "openai/gpt-6-luna", "xhigh"),
+            (&["task"][..], "cliproxy-openai/gpt-6-luna", "xhigh"),
             (
                 &["task", "--model", "other", "--thinking", "low"][..],
                 "other",

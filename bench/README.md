@@ -7,7 +7,7 @@ cargo run -q -p keel-cli -- bench run bench/tasks/mover-dt -v \
   --env VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json --env WGPU_BACKEND=vulkan
 ```
 
-Only `keel bench run` defaults to `--model openai/gpt-6-luna --thinking xhigh`. Pass either flag to override it for one benchmark. This does not change interactive pi sessions.
+Only `keel bench run` defaults to `--model cliproxy-openai/gpt-6-luna --thinking xhigh`. Pass either flag to override it for one benchmark. This does not change interactive pi sessions.
 
 The two `--env` settings hide the hardware GPU: the Vulkan loader sees only Mesa's software driver (lavapipe), so render tests still run, on the CPU. Every run is also without a display.
 

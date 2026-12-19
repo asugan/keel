@@ -443,7 +443,7 @@ We haven't established comparative savings yet. The [benchmark plan](docs/agent-
 `keel bench run` measures one task: a fresh agent session works in a clean copy of the project without a display, then acceptance checks it never saw decide the result. The trace records the prompt, starting context, tokens, time, every tool call, retries and the outcome ([how it works](bench/README.md)).
 
 ```sh
-cargo run -q -p keel-cli -- bench run bench/tasks/mover-dt  # openai/gpt-6-luna, xhigh
+cargo run -q -p keel-cli -- bench run bench/tasks/mover-dt  # cliproxy-openai/gpt-6-luna, xhigh
 ```
 
 | Task | Runs accepted | Tool calls | Retries | Tokens (cache reads) | Peak context | Time |
