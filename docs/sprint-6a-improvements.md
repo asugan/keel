@@ -1,6 +1,6 @@
 # After 6A v3 — Scenario authoring, API discovery and build time
 
-**Status: planned, not implemented.** [Pilot findings](../bench/pilot/results-v3/RESULTS.md) · [Phase 6](roadmap.md#phase-6--comparative-benchmarks) · [6B](sprint-6b.md)
+**Status: item 1 implemented; items 2–5 planned.** [Pilot findings](../bench/pilot/results-v3/RESULTS.md) · [Phase 6](roadmap.md#phase-6--comparative-benchmarks) · [6B](sprint-6b.md)
 
 Goal: help a fresh agent write and verify a change without guessing state or searching the entire engine. Items 1–4 improve the game developer experience. Item 5 is a separate benchmark infrastructure experiment. Neither replaces independent proxy usage verification or authorizes a paid campaign.
 
@@ -8,10 +8,12 @@ Goal: help a fresh agent write and verify a change without guessing state or sea
 
 Evidence: six of eight Keel retries involved scenario authoring (slots 05, 08, 13, 17). In 08, the agent eventually dropped its own game-over assertion.
 
-- [ ] Start with `--fields`, `keel inspect`, `keel docs scenario` and E303/E402. Document which can show final state and which can show intermediate state. Do not require editing the original scenario to query it.
-- [ ] Prototype a bounded, headless query for selected fields at one or more ticks. Use the same inputs, seed, settings and fixed-step execution as normal scenario playback. Return ordered JSON with tick, field and observed value. Preserve assertion failures and exit codes; never rewrite expectations to match observations.
-- [ ] Explain the boundary with a worked example: `ticks N` permits input at 0 through N−1; state can be inspected at 0 through N. When input at N is rejected, suggest increasing the run length if that input is intentional.
-- [ ] **Accept when:** tests compare tick 0, a transition, N−1 and N with `Session` state, cover invalid fields and out-of-range input, and prove a failed assertion remains a failure. A new fixture must retain a late-state check, not just the first transition.
+- [x] Start with `--fields`, `keel inspect`, `keel docs scenario` and E303/E402. Document which can show final state and which can show intermediate state. Do not require editing the original scenario to query it.
+- [x] Prototype a bounded, headless query for selected fields at one or more ticks. Use the same inputs, seed, settings and fixed-step execution as normal scenario playback. Return ordered JSON with tick, field and observed value. Preserve assertion failures and exit codes; never rewrite expectations to match observations.
+- [x] Explain the boundary with a worked example: `ticks N` permits input at 0 through N−1; state can be inspected at 0 through N. When input at N is rejected, suggest increasing the run length if that input is intentional.
+- [x] **Accept when:** tests compare tick 0, a transition, N−1 and N with `Session` state, cover invalid fields and out-of-range input, and prove a failed assertion remains a failure. A new fixture must retain a late-state check, not just the first transition.
+
+Try `cargo run -q -p keel-app --example mover -- --scenario crates/keel-app/examples/mover.scenario --fields box.x --at 0,60,119,120`. See [scenario usage](api.md#scenarios) and `crates/keel-app/tests/ticks.rs`.
 
 ## 2. P0 — Make the project map visible
 

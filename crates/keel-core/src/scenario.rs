@@ -1070,7 +1070,7 @@ mod tests {
         );
         assert_eq!(
             bad(&format!("{head}10 +a\n")),
-            "line 3: input at tick 10 is never applied: the scenario ends after 10 ticks"
+            "line 3: input at tick 10 is never applied: the scenario ends after 10 ticks; if intentional, increase ticks to at least 11"
         );
         assert_eq!(
             bad(&format!("{head}expect 5..5 x = 1\n")),

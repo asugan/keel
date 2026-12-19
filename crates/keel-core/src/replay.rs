@@ -550,8 +550,13 @@ impl Parser {
         let past = if reach { tick > ticks } else { tick >= ticks };
         if past {
             let (verb, name) = (if reach { "reached" } else { "applied" }, self.kind.name());
+            let hint = if self.kind == Kind::Scenario && !reach && tick < u64::MAX {
+                format!("; if intentional, increase ticks to at least {}", tick + 1)
+            } else {
+                String::new()
+            };
             return Err(format!(
-                "{what} at tick {tick} is never {verb}: the {name} ends after {ticks} ticks"
+                "{what} at tick {tick} is never {verb}: the {name} ends after {ticks} ticks{hint}"
             ));
         }
         Ok(())

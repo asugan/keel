@@ -235,6 +235,8 @@ pub struct ScenarioReport {
     pub failed_at: Option<u64>,
     /// Each expectation that failed, earliest first: line, tick and value.
     pub failures: Vec<String>,
+    /// Selected fields before input, in ascending tick order (`--at`).
+    pub samples: Vec<(u64, State)>,
 }
 
 /// A `--compare` result. In JSON: `{"path":…,"first_difference":null}` or
@@ -302,6 +304,18 @@ impl TickReport {
             }
             out.push_str(",\"failures\":");
             write_strs(&mut out, scenario.failures.iter().map(String::as_str));
+            if !scenario.samples.is_empty() {
+                out.push_str(",\"samples\":[");
+                for (i, (tick, state)) in scenario.samples.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    let _ = write!(out, "{{\"tick\":{tick},\"state\":");
+                    write_state(&mut out, state);
+                    out.push('}');
+                }
+                out.push(']');
+            }
             out.push('}');
         }
         if let Some(path) = &self.screenshot {
@@ -361,6 +375,10 @@ fn write_checks(
         out.push_str("null");
         return;
     };
+    write_state(out, state);
+}
+
+fn write_state(out: &mut String, state: &State) {
     out.push('{');
     for (i, (name, value)) in state.iter().enumerate() {
         if i > 0 {
@@ -594,6 +612,7 @@ mod tests {
                 expects: 3,
                 passed: 2,
                 failed_at: Some(60),
+                samples: Vec::new(),
                 failures: vec!["line 9: expected x = \"a\" at tick 60, got \"b\"".into()],
             }),
             compare: Some(CompareReport {

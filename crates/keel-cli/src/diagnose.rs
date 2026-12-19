@@ -53,7 +53,7 @@ fn advice(code: Code) -> (&'static str, Option<&'static str>) {
             Some("replay"),
         ),
         Code::BAD_SCENARIO | Code::UNKNOWN_FIELD => (
-            "List inspected fields with --ticks 1 --fields '*' and check spelling and value types.",
+            "Check input ticks (0 through N-1 for ticks N), spelling and value types. List fields with --ticks 1 --fields '*'.",
             Some("scenario"),
         ),
         Code::CONTENT_MISMATCH => (
@@ -81,7 +81,7 @@ fn advice(code: Code) -> (&'static str, Option<&'static str>) {
             Some("replay"),
         ),
         Code::EXPECT_FAILED => (
-            "Check the earliest failing tick and field with --fields NAME; input at that tick applies after the expectation.",
+            "Rerun the scenario with --fields NAME --at TICK to inspect the earliest failure before that tick's input.",
             Some("scenario"),
         ),
         Code::PANICKED => (

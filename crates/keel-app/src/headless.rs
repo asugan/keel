@@ -394,6 +394,19 @@ fn play<S: Simulation>(
         )
     });
     let scenario_path = config.scenario.as_deref().unwrap_or(Path::new(""));
+    let mut samples = Vec::new();
+    let mut sample_error = None;
+    if config.at.len() > 64 || config.at.iter().any(|&t| t > wanted) {
+        report.error = Some(Diagnostic::new(
+            Code::BAD_OPTION_VALUE,
+            format!("--at accepts up to 64 ticks in 0..={wanted}"),
+        ));
+        return;
+    }
+    let mut ticks = config.at.clone();
+    ticks.sort_unstable();
+    ticks.dedup();
+    let mut pending = ticks.into_iter().peekable();
     let mut difference = baseline.as_ref().and_then(|b| session.difference(b));
     let stepped = catch(|| {
         #[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
@@ -401,7 +414,20 @@ fn play<S: Simulation>(
             report.error = control::run(config, &mut session, report, started).err();
             return;
         }
-        while session.tick() < wanted {
+        loop {
+            if pending.next_if_eq(&session.tick()).is_some() {
+                match session.fields(&config.fields) {
+                    Ok(state) => samples.push((session.tick(), state)),
+                    Err(err) => {
+                        sample_error.get_or_insert_with(|| {
+                            Diagnostic::from(err).context(format!("--at tick {}", session.tick()))
+                        });
+                    }
+                }
+            }
+            if session.tick() >= wanted {
+                break;
+            }
             session.step();
             if let Some(expectations) = &mut expectations
                 && let Err(err) = expectations.check(&session)
@@ -455,6 +481,7 @@ fn play<S: Simulation>(
             passed: expectations.passed() as u64,
             failed_at: expectations.failed_at(),
             failures,
+            samples,
         });
     }
     if let Some(path) = &config.compare {
@@ -467,6 +494,8 @@ fn play<S: Simulation>(
             difference,
         });
     }
+    // A missing sampled field must not mask an expectation failure.
+    report.error = report.error.take().or(sample_error);
     // After a panic the state may be half-updated, so it is not read. The
     // recording then includes the tick that panicked and reproduces it.
     let replay = if sane {

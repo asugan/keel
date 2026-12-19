@@ -43,6 +43,8 @@ pub struct Config {
     /// State fields to put in the report, by name or group (`*` for all;
     /// see [`keel_core::State::select`]). Empty for none.
     pub fields: Vec<String>,
+    /// Additional scenario snapshots for `--fields` (up to 64 ticks).
+    pub at: Vec<u64>,
     /// Revision of the game content the simulation is built from (see
     /// [`keel_core::SimConfig::with_content`]), set by the game, e.g. from a
     /// build script. Recorded in replays; a replay made with another
@@ -95,6 +97,7 @@ impl Config {
             scenario: None,
             compare: None,
             fields: Vec::new(),
+            at: Vec::new(),
             content: None,
             frames: None,
             screenshot: None,
@@ -122,6 +125,8 @@ Options:
                      and report the first tick and fields that differ
   --fields LIST      report these state fields at the end, comma-separated
                      names or groups (e.g. player,score; * for all)
+  --at LIST          also sample --fields during --scenario at up to 64
+                     comma-separated ticks (0 through the final tick)
   --frames N         exit after N presented frames
   --screenshot PATH  save the last frame as PNG (implies --frames 60); with
                      --ticks or --scenario, draw the state after the last
@@ -223,6 +228,14 @@ keel_app::setting).";
                     seed_given = true;
                 }
                 "--record" => self.record = Some(value("--record")?.into()),
+                "--at" => {
+                    for tick in value("--at")?.split(',') {
+                        if self.at.len() >= 64 {
+                            return Err(bad("--at accepts at most 64 ticks"));
+                        }
+                        self.at.push(parse(tick.trim(), "--at")?);
+                    }
+                }
                 "--fields" => {
                     self.fields = value("--fields")?
                         .split(',')
@@ -306,6 +319,9 @@ keel_app::setting).";
         // With --ticks or --scenario a screenshot is drawn offscreen after
         // the run; otherwise it means watching in a window.
         let offscreen = self.ticks.is_some() || self.scenario.is_some();
+        if !self.at.is_empty() && (self.scenario.is_none() || self.fields.is_empty()) {
+            return Err(conflict("--at needs --scenario PATH and --fields LIST"));
+        }
         let watching = self.frames.is_some() || (self.screenshot.is_some() && !offscreen);
         if self.scenario.is_some() {
             if self.replay.is_some() {
@@ -473,6 +489,7 @@ const OPTIONS: &[&str] = &[
     "--scenario",
     "--compare",
     "--fields",
+    "--at",
     "--frames",
     "--screenshot",
     "--size",
@@ -586,6 +603,16 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!((c.ticks, c.seed), (Some(9), 3));
+    }
+
+    #[test]
+    fn sample_ticks_require_fields_and_a_scenario() {
+        assert!(parse_args(&["--at", "1", "--fields", "x"]).is_err());
+        assert!(parse_args(&["--at", "1", "--scenario", "a"]).is_err());
+        let too_many = vec!["0"; 65].join(",");
+        for list in ["", "1,", "-1", &too_many] {
+            assert!(parse_args(&["--scenario", "a", "--fields", "x", "--at", list]).is_err());
+        }
     }
 
     #[test]

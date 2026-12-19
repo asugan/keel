@@ -342,6 +342,64 @@ fn runs_a_scenario_and_reports_its_expectations() {
 }
 
 #[test]
+fn scenario_samples_match_session_and_keep_late_checks() {
+    use keel_core::{Code, Scenario, SimConfig};
+    let path = scratch("samples").join("jump.scenario");
+    let fixture = format!("{SCENARIO}expect 11 airborne = 1\nexpect end ticks = 130\n");
+    std::fs::write(&path, &fixture).unwrap();
+    let run = |at: &str, fields: &str| {
+        keel_app::run_ticks::<Counter>(&config(&[
+            "--scenario",
+            arg(&path),
+            "--fields",
+            fields,
+            "--at",
+            at,
+        ]))
+    };
+    let report = run("30,11,0,29,11", "*");
+    assert_eq!(report.error, None);
+    assert_eq!(report.seed, 3);
+    let scenario: Scenario = fixture.parse().unwrap();
+    let (mut session, _) = scenario.start::<Counter>(&SimConfig::new(0)).unwrap();
+    let mut expected = Vec::new();
+    for tick in [0, 11, 29, 30] {
+        while session.tick() < tick {
+            session.step();
+        }
+        expected.push((tick, session.state()));
+    }
+    assert_eq!(report.scenario.as_ref().unwrap().samples, expected);
+    assert_eq!(report.state, Some(session.state()));
+    assert_eq!(report.checkpoint, Some(session.checkpoint()));
+    assert!(report.to_json().contains(r#""samples":[{"tick":0,"state":{"ticks":100,"airborne":0}},{"tick":11,"state":{"ticks":111,"airborne":1}}"#));
+    assert_eq!(
+        run("31", "ticks").error.unwrap().code,
+        Code::BAD_OPTION_VALUE
+    );
+    assert_eq!(
+        run("11", "missing").error.unwrap().code,
+        Code::UNKNOWN_FIELD
+    );
+    let failing = fixture.replace("ticks = 130", "ticks = 131");
+    std::fs::write(&path, &failing).unwrap();
+    let report = run("11,30", "ticks");
+    assert_eq!(report.error.unwrap().code, Code::EXPECT_FAILED);
+    let result = report.scenario.unwrap();
+    assert_eq!(result.failed_at, Some(30));
+    assert_eq!(result.samples[1].1.get("ticks"), Some(&Value::UInt(130)));
+    assert_eq!(
+        run("11", "missing").error.unwrap().code,
+        Code::EXPECT_FAILED
+    );
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), failing);
+    std::fs::write(&path, "keel-scenario 1\nticks 30\n30 +jump\n").unwrap();
+    let err = run("30", "ticks").error.unwrap();
+    assert_eq!(err.code, Code::BAD_SCENARIO);
+    assert!(err.line().contains("increase ticks to at least 31"));
+}
+
+#[test]
 fn a_failing_scenario_names_the_line_tick_and_value() {
     let dir = scratch("scenario-fail");
     let path = dir.join("jump.scenario");

@@ -124,7 +124,7 @@ assert_eq!(again.state(), session.state());
 
 <!-- docs: scenario scenarios expect -->
 
-Save the example as `scenarios/walk.scenario` in a `keel new` game. Run `cargo run -q -- --scenario scenarios/walk.scenario`. Start with `keel-scenario 1`; optional `seed N` fixes randomness and `ticks N` sets the run length. `0 +right` presses before the first step; `120 -right` releases after 120 steps. `expect TICKS FIELD OP VALUE` reads state before that tick's input (0 = initial, `end` = final). Check every tick in `A..=B` (inclusive) or `A..B` (excludes B). Use `= != < <= > >=` with numbers, booleans or quoted strings. Append `within T` for absolute tolerance on numeric `=` or `!=`. List fields with `cargo run -q -- --ticks 1 --fields '*'`.
+Save the example as `scenarios/walk.scenario` in a `keel new` game. Run `cargo run -q -- --scenario scenarios/walk.scenario`. Start with `keel-scenario 1`; optional `seed N` fixes randomness and `ticks N` sets the run length. `0 +right` presses before the first step; `120 -right` releases after 120 steps. `expect TICKS FIELD OP VALUE` reads state before that tick's input (0 = initial, `end` = final). Check every tick in `A..=B` (inclusive) or `A..B` (excludes B). Use `= != < <= > >=` with numbers, booleans or quoted strings. Append `within T` for absolute tolerance on numeric `=` or `!=`. `--fields '*'` shows final state; add `--fields score --at 0,75,76,150` to the scenario command for selected ticks in `scenario.samples`. With `ticks N`, input must precede N; state includes N.
 
 ```text
 keel-scenario 1
@@ -138,6 +138,10 @@ expect 0..=75 score = 0
 expect 76 score = 1
 expect end player.x = 314
 ```
+
+To inspect the transition without editing the file, run `cargo run -q -- --scenario scenarios/walk.scenario --fields player.x,score --at 0,75,76,149,150`. The report keeps final `state` and adds `scenario.samples` in ascending tick order (up to 64 requested ticks, duplicates merged). With `--fields score` the tick 76 entry is `{"tick":76,"state":{"score":1}}`. Without `--at`, `--fields` only shows final state. `keel inspect REPORT` reads a successful report's final state offline; it cannot replay intermediate ticks. `keel docs scenario` explains the format without running the game.
+
+`ticks 150` runs inputs 0 through 149 and exposes states 0 through 150. Input `150 -right` would fail with E303; use at least `ticks 151` if intentional. A failed expectation still returns E402 (exit 1) with the observed value and first failing tick. Query nearby ticks to investigate, keeping the late `expect end` check.
 
 ## Scenes, prefabs and content references
 
