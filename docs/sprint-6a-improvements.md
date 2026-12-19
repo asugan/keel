@@ -1,6 +1,6 @@
 # After 6A v3 — Scenario authoring, API discovery and build time
 
-**Status: items 1–4 implemented; item 5 planned.** [Pilot findings](../bench/pilot/results-v3/RESULTS.md) · [Phase 6](roadmap.md#phase-6--comparative-benchmarks) · [6B](sprint-6b.md)
+**Status: items 1–4 implemented; item 5 measured, fresh targets retained for scoring.** [Pilot findings](../bench/pilot/results-v3/RESULTS.md) · [Phase 6](roadmap.md#phase-6--comparative-benchmarks) · [6B](sprint-6b.md)
 
 Goal: help a fresh agent write and verify a change without guessing state or searching the entire engine. Items 1–4 improve the game developer experience. Item 5 is a separate benchmark infrastructure experiment. Neither replaces independent proxy usage verification or authorizes a paid campaign.
 
@@ -58,10 +58,12 @@ The [mage example](../crates/keel-app/examples/mage.rs) is linked from `keel doc
 
 Evidence: Keel spent 1,578 s warming up and 1,585 s in extra Chrome checks. Neither number is pure compilation time. This experiment targets elapsed time, not model cache tokens.
 
-- [ ] First measure native compilation, wasm compilation, browser execution and acceptance separately. Keep mixed or overlapping time explicit. Use reference patches without model calls.
-- [ ] Compare fresh targets against a trusted, dependency-only seed copied into private per-run targets. Key by dependency inputs, lockfile, compiler, target, profile, features and flags. No shared writable target, game code, incremental game state, agent logs, hidden tests or prior outputs. Do not promote agent-produced artifacts into the seed.
-- [ ] Alternate cold/warm order for at least three paired repetitions per target. Keep hardware, limits and download caches fixed. Report seed creation time, disk use, warm-up, agent-visible build latency and end-to-end medians and ranges separately.
-- [ ] **Adopt only if:** changed dependencies invalidate the seed, a sentinel from one workspace is inaccessible in the next, all positive and negative controls agree, captures match within tolerance and net time improves after seed preparation. Otherwise retain fresh targets. Recalibrate every affected engine before scoring.
+- [x] First measure native compilation, wasm compilation, browser execution and acceptance separately. Keep mixed or overlapping time explicit. Use reference patches without model calls.
+- [x] Compare fresh targets against a trusted, dependency-only seed copied into private per-run targets. Key by dependency inputs, lockfile, compiler, target, profile, features and flags. No shared writable target, game code, incremental game state, agent logs, hidden tests or prior outputs. Do not promote agent-produced artifacts into the seed.
+- [x] Alternate cold/warm order for at least three paired repetitions per target. Keep hardware, limits and download caches fixed. Report seed creation time, disk use, warm-up, agent-visible build latency and end-to-end medians and ranges separately.
+- **Adopt only if:** changed dependencies invalidate the seed, a sentinel from one workspace is inaccessible in the next, all positive and negative controls agree, captures match within tolerance and net time improves after seed preparation. Otherwise retain fresh targets. Recalibrate every affected engine before scoring.
+
+[B01 experiment and decision](../bench/pilot/BUILD-PROBE.md): three fresh runs took 1,143.64 s vs 689.96 s including seed preparation (39.7% less). The seed paid back on run two. Median post-edit verification regressed from 3.53 to 4.14 s. The offline probe passed its controls; it does not change the campaign runner. Keep fresh targets until broader calibration.
 
 ## Validation and handoff
 
