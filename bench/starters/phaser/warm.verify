@@ -1,0 +1,6 @@
+keel-verify 1
+# Warm-up for Phaser tasks, outside the agent's time: install the locked
+# dependencies from npm's cache and run the project's own checks once.
+timeout 900
+install: npm ci --prefer-offline --no-audit --no-fund
+verify: npm run verify

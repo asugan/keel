@@ -1,0 +1,107 @@
+diff --git a/src/sim.rs b/src/sim.rs
+index 5a30f8e..436692a 100644
+--- a/src/sim.rs
++++ b/src/sim.rs
+@@ -15,6 +15,10 @@ pub struct World {
+     pub previous: [f32; 2],
+     pub coin: [f32; 2],
+     pub score: u32,
++    /// The hero art faces right; true once the player last moved left.
++    pub facing_left: bool,
++    /// The tick the player started moving, while it moves.
++    pub running_since: Option<u64>,
+     /// Units per second.
+     speed: f32,
+ }
+@@ -31,6 +35,8 @@ impl Simulation for World {
+             previous: start,
+             coin: [FIELD[0] * 0.75, FIELD[1] / 2.0],
+             score: 0,
++            facing_left: false,
++            running_since: None,
+             speed: setup.setting("SPEED", 120.0),
+         }
+     }
+@@ -39,6 +45,14 @@ impl Simulation for World {
+         let input = tick.input;
+         // Length 1, so diagonals are not faster.
+         let dir = geom::normalize([input.axis("left", "right"), input.axis("up", "down")]);
++        if dir[0] != 0.0 {
++            self.facing_left = dir[0] < 0.0;
++        }
++        self.running_since = match self.running_since {
++            _ if dir == [0.0, 0.0] => None,
++            None => Some(tick.index),
++            since => since,
++        };
+         self.previous = self.player;
+         let half = PLAYER_SIZE / 2.0;
+         for axis in 0..2 {
+@@ -62,6 +76,9 @@ impl Simulation for World {
+         s.group("player", |s| {
+             s.field("x", self.player[0]);
+             s.field("y", self.player[1]);
++            s.field("running", self.running_since.is_some());
++            s.field("facing_left", self.facing_left);
++            s.field("running_since", self.running_since.unwrap_or(0));
+         });
+         s.group("coin", |s| {
+             s.field("x", self.coin[0]);
+diff --git a/src/view.rs b/src/view.rs
+index 9f8110b..9db15a7 100644
+--- a/src/view.rs
++++ b/src/view.rs
+@@ -1,11 +1,16 @@
+ //! How the game looks: reads the simulation once per displayed frame and
+ //! draws it. Maps keys to the simulation's actions. Changes no game state.
+ 
+-use keel_app::{Color, Context, Diagnostic, Draw, Frame, Game, KeyCode};
++use keel_app::{
++    Clip, Color, Context, Diagnostic, Draw, Frame, Game, KeyCode, Sheet, frame_at, sheet,
++};
+ 
+-use crate::sim::{COIN_SIZE, FIELD, PLAYER_SIZE, World};
++use crate::sim::{COIN_SIZE, FIELD, World};
+ 
+-pub struct View;
++pub struct View {
++    hero: Sheet,
++    idle: Clip,
++}
+ 
+ impl Game for View {
+     type Sim = World;
+@@ -25,8 +30,12 @@ impl Game for View {
+     /// `let hero = ctx.add_sheet(keel_app::sheet!("hero"))?;` (assets/sprites/hero.png
+     /// and hero.json), then `hero.clip("run")?`. Draw with
+     /// `d.sprite(clip.sprite(frame.ms(), position))`.
+-    fn new(_: &mut Context<'_>, _: &World) -> Result<Self, Diagnostic> {
+-        Ok(View)
++    fn new(ctx: &mut Context<'_>, _: &World) -> Result<Self, Diagnostic> {
++        let hero = ctx.add_sheet(sheet!("hero"))?;
++        Ok(View {
++            idle: hero.clip("idle")?,
++            hero,
++        })
+     }
+ 
+     /// Back to front; later calls draw on top.
+@@ -44,11 +53,13 @@ impl Game for View {
+         );
+         // Between the last two ticks, for smooth motion at any frame rate.
+         let player = frame.lerp(world.previous, world.player);
+-        d.rect(
+-            centered(player, PLAYER_SIZE),
+-            [PLAYER_SIZE; 2],
+-            Color::from_srgb8(94, 196, 255, 255),
+-        );
++        let hero = match world.running_since {
++            Some(since) => self
++                .hero
++                .sprite(4 + frame_at(frame.tick - since, 6, 6) as usize, player),
++            None => self.idle.sprite(frame.ms(), player),
++        };
++        d.sprite(hero.flip_x(world.facing_left));
+         // Text takes anything printable; 8 units tall.
+         d.text(
+             [4.0, 4.0],

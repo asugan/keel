@@ -7,7 +7,8 @@
 //! bench/tasks/NAME/
 //!   prompt.md       the prompt, given to the agent verbatim
 //!   project         optional: `keel new NAME` to start from a newly generated
-//!                   game instead of a copy of the repository
+//!                   game instead of a copy of the repository, or
+//!                   `starter NAME` to start from `bench/starters/NAME`
 //!   setup.patch     optional: applied to the copy before the agent starts
 //!   accept.verify   a keel-verify file of acceptance checks, run from the
 //!                   copy's root after the agent stops (the agent never sees it)
@@ -30,6 +31,23 @@
 //! runs the hidden acceptance checks with this `keel` binary, and writes
 //! `trace.json` (see [`crate::trace`]) to the run directory.
 //!
+//! A starter is a project for another engine, kept beside the tasks:
+//!
+//! ```text
+//! bench/starters/NAME/
+//!   project/        the files the agent starts with (git's view: ignored
+//!                   files such as node_modules are not copied)
+//!   warm.verify     optional: the warm-up instead of `keel verify`, a
+//!                   keel-verify file run from the work directory
+//!   accept/         optional: acceptance tools shared by its tasks, copied
+//!                   to accept/ before the task's own
+//!   lookups         optional: one path fragment per line that marks an
+//!                   engine source lookup (e.g. node_modules/phaser)
+//! ```
+//!
+//! The agent of a starter task does not get this `keel` on `PATH`; the
+//! warm-up and acceptance do.
+//!
 //! `keel bench check TASK` runs the acceptance checks without an agent on
 //! the starting state, `reference.patch` and every `wrong-*.patch`, and
 //! fails unless only the reference passes.
@@ -44,7 +62,7 @@ use serde_json::{Value, json};
 
 use crate::args::{BenchCheckArgs, BenchRunArgs, BenchTraceArgs};
 use crate::build::round;
-use crate::verify::{VerifyFile, kill_tree, wait};
+use crate::verify::{VerifyFile, kill_tree};
 use crate::{Coded, Output, trace};
 
 /// Default limit for the agent.
@@ -72,6 +90,8 @@ enum Start {
     Copy,
     /// A game from `keel new NAME` that depends on such a copy.
     New(String),
+    /// `bench/starters/NAME/project`, a project for another engine.
+    Starter(String),
 }
 
 impl Start {
@@ -85,6 +105,13 @@ impl Start {
         match lines.as_slice() {
             [line] => match line.split_whitespace().collect::<Vec<_>>().as_slice() {
                 ["keel", "new", name] => Some(Self::New((*name).into())),
+                ["starter", name]
+                    if name
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')) =>
+                {
+                    Some(Self::Starter((*name).into()))
+                }
                 _ => None,
             },
             _ => None,
@@ -99,6 +126,8 @@ struct Task {
     prompt: String,
     start: Start,
     setup: Option<PathBuf>,
+    /// `bench/starters/NAME` for a starter task.
+    starter: Option<PathBuf>,
 }
 
 impl Task {
@@ -125,10 +154,28 @@ impl Task {
             Err(err) => return Err(bad(format!("{}: {err}", project.display()))),
             Ok(text) => Start::parse(&text).ok_or_else(|| {
                 bad(format!(
-                    "{}: expected one line, keel new NAME",
+                    "{}: expected one line, keel new NAME or starter NAME",
                     project.display()
                 ))
             })?,
+        };
+        // Starters live beside the tasks: TASKS/../starters/NAME.
+        let starter = match &start {
+            Start::Starter(name) => {
+                let path = dir
+                    .parent()
+                    .and_then(Path::parent)
+                    .map(|p| p.join("starters").join(name))
+                    .filter(|p| p.join("project").is_dir())
+                    .ok_or_else(|| {
+                        bad(format!(
+                            "{}: no starter {name:?} (expected starters/{name}/project beside the tasks)",
+                            project.display()
+                        ))
+                    })?;
+                Some(path)
+            }
+            _ => None,
         };
         let setup = Some(dir.join("setup.patch")).filter(|p| p.is_file());
         let name = dir
@@ -140,6 +187,7 @@ impl Task {
             prompt,
             start,
             setup,
+            starter,
         })
     }
 }
@@ -166,17 +214,19 @@ fn git(dir: &Path, args: &[&str], code: Code) -> Result<String, Diagnostic> {
 }
 
 /// The same environment for every process of a run: headless, without the
-/// parent agent session, with `bin` (this `keel`) first on `PATH`, plus
-/// `--env`.
-fn environment(command: &mut Command, env: &[(String, String)], bin: &Path) {
+/// parent agent session, with `bin` (this `keel`) first on `PATH` if given,
+/// plus `--env`.
+fn environment(command: &mut Command, env: &[(String, String)], bin: Option<&Path>) {
     command.env_remove("DISPLAY").env_remove("WAYLAND_DISPLAY");
     for key in PARENT_SESSION_ENV {
         command.env_remove(key);
     }
     let path = std::env::var_os("PATH").unwrap_or_default();
-    if let Ok(path) =
-        std::env::join_paths(std::iter::once(bin.to_path_buf()).chain(std::env::split_paths(&path)))
-    {
+    if let Ok(path) = std::env::join_paths(
+        bin.map(Path::to_path_buf)
+            .into_iter()
+            .chain(std::env::split_paths(&path)),
+    ) {
         command.env("PATH", path);
     }
     command.envs(env.iter().map(|(k, v)| (k, v)));
@@ -196,13 +246,12 @@ fn verify(ws: &Workspace, file: Option<&str>, log: &Path) -> Result<(Value, bool
         command.args(["--file", file]);
     }
     let dir = &ws.work;
-    environment(&mut command, &ws.env, &ws.bin);
-    let out = command
+    environment(&mut command, &ws.env, Some(&ws.bin));
+    command
         .current_dir(dir)
         .stdin(Stdio::null())
-        .stderr(File::create(log).code(Code::WRITE_FAILED)?)
-        .output()
-        .code(Code::MISSING_TOOL)?;
+        .stderr(File::create(log).code(Code::WRITE_FAILED)?);
+    let out = output_retrying_busy(&mut command).code(Code::MISSING_TOOL)?;
     let stdout = String::from_utf8_lossy(&out.stdout);
     let report = stdout
         .lines()
@@ -210,6 +259,22 @@ fn verify(ws: &Workspace, file: Option<&str>, log: &Path) -> Result<(Value, bool
         .find_map(|line| serde_json::from_str::<Value>(line).ok())
         .unwrap_or(Value::Null);
     Ok((report, out.status.success()))
+}
+
+/// `command.output()`, retried briefly when the freshly copied executable
+/// is still busy (ETXTBSY: another thread forked while the copy was open
+/// for writing).
+fn output_retrying_busy(command: &mut Command) -> std::io::Result<std::process::Output> {
+    let mut tries = 0;
+    loop {
+        match command.output() {
+            Err(err) if err.raw_os_error() == Some(26) && tries < 20 => {
+                tries += 1;
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            result => return result,
+        }
+    }
 }
 
 fn write_error(err: std::io::Error, path: &Path) -> Diagnostic {
@@ -234,28 +299,55 @@ fn clear(work: &Path) -> Result<(), Diagnostic> {
             removed.map_err(|e| write(e, &path))?;
         }
     }
+    // Keep compiler caches, never expose a previous run's hidden logs or images.
+    for relative in ["target/accept", "target/keel/verify"] {
+        let old = work.join(relative);
+        if old.is_dir() {
+            let archive = sibling(work, "-reports").join(
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_nanos()
+                    .to_string(),
+            );
+            std::fs::create_dir_all(&archive).map_err(|e| write(e, &archive))?;
+            std::fs::rename(&old, archive.join(old.file_name().unwrap()))
+                .map_err(|e| write(e, &old))?;
+        }
+    }
     std::fs::create_dir_all(work).map_err(|e| write(e, work))
 }
 
 /// Replaces `work` with a copy of the project's files except those under
 /// `skip`, keeping its `target` directory.
 fn copy_project(root: &Path, work: &Path, skip: &str) -> Result<usize, Diagnostic> {
+    copy_listed(root, None, work, Some(skip))
+}
+
+/// Replaces `work` with the files git lists under `root/dir` (all of
+/// `root` without `dir`), except those under `skip`, keeping `work`'s
+/// `target` directory. Ignored files, such as `node_modules`, are left out.
+fn copy_listed(
+    root: &Path,
+    dir: Option<&str>,
+    work: &Path,
+    skip: Option<&str>,
+) -> Result<usize, Diagnostic> {
     let write = write_error;
     clear(work)?;
-    let listed = git(
-        root,
-        &[
-            "ls-files",
-            "-z",
-            "--cached",
-            "--others",
-            "--exclude-standard",
-        ],
-        Code::BAD_TASK,
-    )?;
+    let mut args = vec![
+        "ls-files",
+        "-z",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+    ];
+    args.extend(dir.iter().flat_map(|d| ["--", *d]));
+    let listed = git(root, &args, Code::BAD_TASK)?;
+    let prefix = dir.map(|d| format!("{}/", d.trim_end_matches('/')));
     let mut copied = 0;
     for file in listed.split('\0').filter(|f| !f.is_empty()) {
-        if file == skip || file.starts_with(&format!("{skip}/")) {
+        if skip.is_some_and(|skip| file == skip || file.starts_with(&format!("{skip}/"))) {
             continue;
         }
         let from = root.join(file);
@@ -263,7 +355,14 @@ fn copy_project(root: &Path, work: &Path, skip: &str) -> Result<usize, Diagnosti
         if !from.is_file() {
             continue;
         }
-        let to = work.join(file);
+        let relative = match &prefix {
+            Some(prefix) => match file.strip_prefix(prefix.as_str()) {
+                Some(rest) => rest,
+                None => continue,
+            },
+            None => file,
+        };
+        let to = work.join(relative);
         if let Some(parent) = to.parent() {
             std::fs::create_dir_all(parent).map_err(|e| write(e, parent))?;
         }
@@ -332,6 +431,8 @@ struct Workspace {
     work: PathBuf,
     /// The copy of the repository a generated game depends on.
     engine: Option<PathBuf>,
+    /// `bench/starters/NAME` for a starter task.
+    starter: Option<PathBuf>,
     /// The directory with a copy of this `keel`, first on `PATH`.
     bin: PathBuf,
     /// Files copied or generated.
@@ -415,14 +516,46 @@ impl Workspace {
                     .map_err(|err| Diagnostic::new(Code::BAD_TASK, err.message))?;
                 (files.len(), Some(engine))
             }
+            Start::Starter(name) => {
+                let starter = task.starter.as_ref().expect("loaded with the task");
+                let project = starter.join("project");
+                let relative = project
+                    .strip_prefix(&root)
+                    .map_err(|_| {
+                        Diagnostic::new(
+                            Code::BAD_TASK,
+                            format!("{} is not inside {}", project.display(), root.display()),
+                        )
+                    })?
+                    .to_string_lossy()
+                    .into_owned();
+                note(
+                    verbose,
+                    format!("copying starter {name} to {}", work.display()),
+                );
+                (copy_listed(&root, Some(&relative), &work, None)?, None)
+            }
         };
         // The binary under test, not whatever `keel` is installed.
         let bin = sibling(&work, "-bin");
         std::fs::create_dir_all(&bin).map_err(|e| write_error(e, &bin))?;
+        // Cargo can replace the executable between calibration cases. On Linux
+        // copy the running inode, not a path that may now end in " (deleted)".
+        #[cfg(target_os = "linux")]
+        let exe = PathBuf::from("/proc/self/exe");
+        #[cfg(not(target_os = "linux"))]
         let exe = std::env::current_exe().code(Code::MISSING_TOOL)?;
-        std::fs::copy(&exe, bin.join(KEEL_EXE)).map_err(|e| write_error(e, &bin))?;
+        std::fs::copy(&exe, bin.join(KEEL_EXE)).map_err(|e| write_error(e, &exe))?;
 
         git(&work, &["init", "-q"], Code::WRITE_FAILED)?;
+        if task.starter.is_some() {
+            // Logs of `keel verify` (warm-up, acceptance) are not the agent's
+            // changes; a starter need not ignore them itself.
+            let exclude = work.join(".git/info/exclude");
+            let mut text = std::fs::read_to_string(&exclude).unwrap_or_default();
+            text.push_str("/target/\n");
+            std::fs::write(&exclude, text).map_err(|e| write_error(e, &exclude))?;
+        }
         if let Some(patch) = &task.setup {
             apply(&work, patch)?;
         }
@@ -432,6 +565,7 @@ impl Workspace {
             dirty,
             work,
             engine,
+            starter: task.starter.clone(),
             bin,
             files,
             env: env.to_vec(),
@@ -471,18 +605,57 @@ impl Workspace {
         Ok((start, tree))
     }
 
-    /// Copies the task's acceptance checks in and runs them.
+    /// The warm-up: the project's `keel verify`, or a starter's
+    /// `warm.verify`, which is removed again so the agent never sees it.
+    fn warm(&self, log: &Path) -> Result<(Value, bool), Diagnostic> {
+        let Some(file) = self
+            .starter
+            .as_ref()
+            .map(|s| s.join("warm.verify"))
+            .filter(|f| f.is_file())
+        else {
+            return verify(self, None, log);
+        };
+        const NAME: &str = ".bench-warm.verify";
+        let copy = self.work.join(NAME);
+        std::fs::copy(&file, &copy).map_err(|e| write_error(e, &copy))?;
+        let result = verify(self, Some(NAME), log);
+        std::fs::remove_file(&copy).map_err(|e| write_error(e, &copy))?;
+        result
+    }
+
+    /// Copies the task's acceptance checks in (after the starter's shared
+    /// tools) and runs them.
     fn accept(&self, task: &Task, log: &Path) -> Result<(Value, bool), Diagnostic> {
         std::fs::copy(
             task.dir.join("accept.verify"),
             self.work.join("accept.verify"),
         )
         .code(Code::WRITE_FAILED)?;
-        let extra = task.dir.join("accept");
-        if extra.is_dir() {
-            copy_dir(&extra, &self.work.join("accept")).code(Code::WRITE_FAILED)?;
+        let shared = self.starter.as_ref().map(|s| s.join("accept"));
+        for extra in shared.into_iter().chain([task.dir.join("accept")]) {
+            if extra.is_dir() {
+                copy_dir(&extra, &self.work.join("accept")).code(Code::WRITE_FAILED)?;
+            }
         }
-        verify(self, Some("accept.verify"), log)
+        let result = verify(self, Some("accept.verify"), log)?;
+        let out = log.parent().expect("acceptance log directory");
+        for (source, name) in [
+            ("target/keel/verify", "logs"),
+            ("target/accept", "captures"),
+        ] {
+            let dir = self.work.join(source);
+            if dir.is_dir() {
+                copy_dir(&dir, &out.join(name)).code(Code::WRITE_FAILED)?;
+            }
+        }
+        Ok(result)
+    }
+
+    /// `PATH` for the agent: this `keel` first, except for a starter, whose
+    /// agent works with its own engine's tools.
+    fn agent_bin(&self) -> Option<&Path> {
+        self.starter.is_none().then_some(self.bin.as_path())
     }
 
     /// Paths whose appearance in a tool call suggests the agent looked at
@@ -490,6 +663,15 @@ impl Workspace {
     /// for generated games: in a copy of the repository the engine is the
     /// workspace.
     fn lookup_markers(&self) -> Vec<String> {
+        if let Some(starter) = &self.starter {
+            return std::fs::read_to_string(starter.join("lookups"))
+                .unwrap_or_default()
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty() && !l.starts_with('#'))
+                .map(String::from)
+                .collect();
+        }
         let Some(engine) = &self.engine else {
             return Vec::new();
         };
@@ -508,6 +690,7 @@ impl Workspace {
             (Start::New(name), Some(engine)) => {
                 json!({ "kind": "keel new", "name": name, "engine": engine })
             }
+            (Start::Starter(name), _) => json!({ "kind": "starter", "name": name }),
             _ => json!({ "kind": "copy" }),
         }
     }
@@ -538,6 +721,85 @@ fn run_dir(
     Ok(cwd.join(out))
 }
 
+/// How the agent's process ended.
+enum Stop {
+    Exited(std::process::ExitStatus),
+    TimedOut,
+    /// Stopped at `--max-tokens`, with the total seen.
+    TokenLimit(u64),
+    /// The agent could not start.
+    NotStarted(String),
+}
+
+/// Total tokens in the session logs of `dir` so far; 0 while there are none.
+fn session_tokens(dir: &Path) -> u64 {
+    std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "jsonl"))
+        .filter_map(|p| std::fs::read_to_string(&p).ok())
+        .filter_map(|text| trace::pi_session(&text, "session").ok())
+        .filter_map(|t| t["tokens"]["total"].as_u64())
+        .sum()
+}
+
+/// Waits for the agent up to `timeout`, stopping it early once its session
+/// passes `max_tokens`. The session is read every two seconds, so a
+/// request in flight can overshoot the ceiling.
+fn watch(
+    child: &mut std::process::Child,
+    timeout: Duration,
+    max_tokens: Option<u64>,
+    session_dir: &Path,
+) -> std::io::Result<Stop> {
+    let started = Instant::now();
+    let mut next_count = started;
+    loop {
+        if let Some(status) = child.try_wait()? {
+            // A short session can finish between polls. Its final usage still counts.
+            if let Some(limit) = max_tokens {
+                let used = session_tokens(session_dir);
+                if used > limit {
+                    return Ok(Stop::TokenLimit(used));
+                }
+            }
+            return Ok(Stop::Exited(status));
+        }
+        let now = Instant::now();
+        if now >= started + timeout {
+            kill_tree(child);
+            return Ok(Stop::TimedOut);
+        }
+        if let Some(limit) = max_tokens
+            && now >= next_count
+        {
+            next_count = now + Duration::from_secs(2);
+            let used = session_tokens(session_dir);
+            if used > limit {
+                kill_tree(child);
+                return Ok(Stop::TokenLimit(used));
+            }
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Starts the agent, retrying briefly while its executable is busy.
+fn spawn_agent(command: &mut Command) -> std::io::Result<std::process::Child> {
+    let mut tries = 0;
+    loop {
+        match command.spawn() {
+            Err(err) if err.raw_os_error() == Some(26) && tries < 20 => {
+                tries += 1;
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            result => return result,
+        }
+    }
+}
+
 pub fn run(args: &BenchRunArgs) -> Result<Output, Diagnostic> {
     let task = Task::load(&args.task)?;
     let ws = Workspace::prepare(&task, args.work.as_deref(), &args.env, args.verbose)?;
@@ -549,9 +811,9 @@ pub fn run(args: &BenchRunArgs) -> Result<Output, Diagnostic> {
 
     // Before the start commit, so files the build settles (a generated
     // game's Cargo.lock) are not counted as the agent's changes.
-    note(args.verbose, "warming the build with keel verify");
+    note(args.verbose, "warming the build");
     let warm_started = Instant::now();
-    let (before, before_passed) = verify(&ws, None, &out.join("before.log"))?;
+    let (before, before_passed) = ws.warm(&out.join("before.log"))?;
     let warm_ms = warm_started.elapsed().as_secs_f64() * 1000.0;
     let (start, start_tree) = ws.commit()?;
 
@@ -569,24 +831,18 @@ pub fn run(args: &BenchRunArgs) -> Result<Output, Diagnostic> {
     );
     let mut command = Command::new(&args.agent);
     command.args(&agent_args).arg(&task.prompt);
-    environment(&mut command, &ws.env, &ws.bin);
-    let agent_started = Instant::now();
-    let mut child = command
+    environment(&mut command, &ws.env, ws.agent_bin());
+    command
         .current_dir(&work)
         .stdin(Stdio::null())
         .stdout(File::create(out.join("agent.out")).code(Code::WRITE_FAILED)?)
-        .stderr(File::create(out.join("agent.err")).code(Code::WRITE_FAILED)?)
-        .spawn()
-        .map_err(|err| {
-            Diagnostic::new(
-                Code::AGENT_FAILED,
-                format!("could not start {}: {err}", args.agent),
-            )
-        })?;
-    let status = wait(&mut child, args.timeout).code(Code::AGENT_FAILED)?;
-    if status.is_none() {
-        kill_tree(&mut child);
-    }
+        .stderr(File::create(out.join("agent.err")).code(Code::WRITE_FAILED)?);
+    let agent_started = Instant::now();
+    let stop = match spawn_agent(&mut command) {
+        Ok(mut child) => watch(&mut child, args.timeout, args.max_tokens, &session_dir)
+            .code(Code::AGENT_FAILED)?,
+        Err(err) => Stop::NotStarted(format!("could not start {}: {err}", args.agent)),
+    };
     let wall_ms = agent_started.elapsed().as_secs_f64() * 1000.0;
     note(
         args.verbose,
@@ -620,6 +876,8 @@ pub fn run(args: &BenchRunArgs) -> Result<Output, Diagnostic> {
     note(args.verbose, "running the acceptance checks");
     let (accept, accepted) = ws.accept(&task, &out.join("accept.log"))?;
 
+    // The session, if exactly one was left. Without it the run is still
+    // recorded, with its cost unknown.
     let sessions: Vec<PathBuf> = std::fs::read_dir(&session_dir)
         .into_iter()
         .flatten()
@@ -627,10 +885,24 @@ pub fn run(args: &BenchRunArgs) -> Result<Output, Diagnostic> {
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|x| x == "jsonl"))
         .collect();
-    let session = match sessions.as_slice() {
-        [one] => one,
-        [] => {
-            return Err(Diagnostic::new(
+    let (mut trace, session_error) = match sessions.as_slice() {
+        [one] => {
+            let text = std::fs::read_to_string(one).code(Code::READ_FAILED)?;
+            match trace::pi_session(&text, &one.display().to_string()) {
+                Ok(mut trace) => {
+                    let markers = ws.lookup_markers();
+                    let lookups = (!markers.is_empty()).then(|| trace::lookups(&text, &markers));
+                    if let Value::Object(fields) = &mut trace {
+                        fields.insert("engine_lookups".into(), lookups.into());
+                    }
+                    (trace, None)
+                }
+                Err(err) => (json!({ "session": null }), Some(err)),
+            }
+        }
+        [] => (
+            json!({ "session": null }),
+            Some(Diagnostic::new(
                 Code::AGENT_FAILED,
                 format!(
                     "{} left no session in {} (see {})",
@@ -638,19 +910,16 @@ pub fn run(args: &BenchRunArgs) -> Result<Output, Diagnostic> {
                     session_dir.display(),
                     out.join("agent.err").display()
                 ),
-            ));
-        }
-        _ => {
-            return Err(Diagnostic::new(
+            )),
+        ),
+        _ => (
+            json!({ "session": null }),
+            Some(Diagnostic::new(
                 Code::BAD_SESSION,
                 format!("more than one session in {}", session_dir.display()),
-            ));
-        }
+            )),
+        ),
     };
-    let text = std::fs::read_to_string(session).code(Code::READ_FAILED)?;
-    let mut trace = trace::pi_session(&text, &session.display().to_string())?;
-    let markers = ws.lookup_markers();
-    let lookups = (!markers.is_empty()).then(|| trace::lookups(&text, &markers));
 
     let failed: Vec<Value> = accept["failed"]
         .as_array()
@@ -658,9 +927,74 @@ pub fn run(args: &BenchRunArgs) -> Result<Output, Diagnostic> {
         .flatten()
         .map(|f| f["check"].clone())
         .collect();
-    let exit = status.map(|s| s.code());
+    let exit = match &stop {
+        Stop::Exited(status) => Some(status.code()),
+        _ => None,
+    };
+    let error = match &stop {
+        Stop::TimedOut => Some(Diagnostic::new(
+            Code::TIMED_OUT,
+            format!(
+                "{} still running after {} s and stopped; its result was checked anyway",
+                args.agent,
+                args.timeout.as_secs_f64()
+            ),
+        )),
+        Stop::TokenLimit(used) => Some(Diagnostic::new(
+            Code::TOKEN_LIMIT,
+            format!(
+                "{} used {used} tokens, more than --max-tokens {}; its result was checked anyway",
+                args.agent,
+                args.max_tokens.unwrap_or_default()
+            ),
+        )),
+        Stop::NotStarted(message) => Some(Diagnostic::new(Code::AGENT_FAILED, message.clone())),
+        Stop::Exited(status) if !status.success() => Some(Diagnostic::new(
+            Code::AGENT_FAILED,
+            format!(
+                "{} {}; see {}",
+                args.agent,
+                status.code().map_or_else(
+                    || "was stopped".into(),
+                    |c| format!("exited with status {c}")
+                ),
+                out.join("agent.err").display()
+            ),
+        )),
+        Stop::Exited(_) => None,
+    }
+    .or(session_error)
+    .or_else(|| {
+        (!accepted).then(|| {
+            Diagnostic::new(
+                Code::REJECTED,
+                format!(
+                    "task {}: the agent's result failed acceptance: {}",
+                    task.name,
+                    accept["error"].as_str().unwrap_or("see accept.log")
+                ),
+            )
+        })
+    });
+    // Provider failures can leave only error messages with empty usage.
+    if error.is_some() && trace["tokens"]["total"] == 0 {
+        trace["tokens"] = Value::Null;
+    }
+    // One word per run, for tallying a schedule of runs.
+    let outcome = match (&stop, &error) {
+        (Stop::TimedOut, _) => "timed_out",
+        (Stop::TokenLimit(_), _) => "token_limit",
+        (Stop::NotStarted(_), _) => "agent_failed",
+        (_, Some(e)) if e.code == Code::AGENT_FAILED && trace["session"].is_null() => "no_session",
+        (_, Some(e)) if e.code == Code::AGENT_FAILED => "agent_failed",
+        (_, Some(e)) if e.code == Code::BAD_SESSION => "bad_session",
+        _ if accepted => "accepted",
+        _ => "rejected",
+    };
     let run = json!({
         "task": task.name,
+        "outcome": outcome,
+        "error_code": error.as_ref().map(|e| e.code.to_string()),
         "base": ws.base,
         "dirty": ws.dirty,
         "project": ws.project(&task),
@@ -669,14 +1003,18 @@ pub fn run(args: &BenchRunArgs) -> Result<Output, Diagnostic> {
         "start_tree": start_tree,
         "agent_command": std::iter::once(&args.agent).chain(&agent_args).collect::<Vec<_>>(),
         "env": args.env.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>(),
+        "timeout_s": args.timeout.as_secs_f64(),
+        "max_tokens": args.max_tokens,
         "warm_ms": round(warm_ms),
         "before": { "passed": before_passed, "report": before },
         "wall_ms": round(wall_ms),
         "agent_exit": exit,
         "changes": changes,
-        "engine_lookups": lookups,
         "accepted": accepted,
         "accept": accept,
+        "requested_model": args.model,
+        "requested_thinking": args.thinking,
+        "task_prompt": task.prompt,
     });
     if let (Value::Object(fields), Value::Object(run)) = (&mut trace, run) {
         fields.extend(run);
@@ -688,43 +1026,10 @@ pub fn run(args: &BenchRunArgs) -> Result<Output, Diagnostic> {
     )
     .code(Code::WRITE_FAILED)?;
 
-    let error = if status.is_none() {
-        Some(Diagnostic::new(
-            Code::TIMED_OUT,
-            format!(
-                "{} still running after {} s and stopped; its result was checked anyway",
-                args.agent,
-                args.timeout.as_secs_f64()
-            ),
-        ))
-    } else if status.is_some_and(|s| !s.success()) && !accepted {
-        Some(Diagnostic::new(
-            Code::AGENT_FAILED,
-            format!(
-                "{} {}; see {}",
-                args.agent,
-                exit.flatten().map_or_else(
-                    || "was stopped".into(),
-                    |c| format!("exited with status {c}")
-                ),
-                out.join("agent.err").display()
-            ),
-        ))
-    } else if !accepted {
-        Some(Diagnostic::new(
-            Code::REJECTED,
-            format!(
-                "task {}: the agent's result failed acceptance: {}",
-                task.name,
-                accept["error"].as_str().unwrap_or("see accept.log")
-            ),
-        ))
-    } else {
-        None
-    };
     let mut json = trace::summary(&trace);
     if let Value::Object(fields) = &mut json {
         fields.insert("task".into(), task.name.into());
+        fields.insert("outcome".into(), outcome.into());
         fields.insert("accepted".into(), accepted.into());
         fields.insert("failed".into(), failed.into());
         fields.insert("wall_ms".into(), round(wall_ms).into());

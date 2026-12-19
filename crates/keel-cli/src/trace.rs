@@ -312,7 +312,9 @@ pub fn summary(trace: &Value) -> Value {
 
 /// Tool calls whose input mentions one of `markers`, such as the engine's
 /// directory or Cargo's registry, other than to reach its public docs
-/// (`MARKER/docs/`, `MARKER/README`): candidate engine source lookups, to
+/// (`MARKER/docs/`, `MARKER/README`, and for packages that ship them, agent
+/// skills and type declarations: `MARKER/skills/`, `MARKER/types/`):
+/// candidate engine source lookups, to
 /// review by hand. `index` counts every tool call in the session, in order,
 /// like `calls` in [`pi_session`].
 pub fn lookups(text: &str, markers: &[String]) -> Value {
@@ -351,9 +353,10 @@ pub fn lookups(text: &str, markers: &[String]) -> Value {
 /// Whether `input` mentions `marker` other than as the start of a path to
 /// public docs.
 fn looks_up(input: &str, marker: &str) -> bool {
+    const PUBLIC: &[&str] = &["/docs/", "/README", "/skills/", "/types/"];
     input.match_indices(marker).any(|(at, _)| {
         let rest = &input[at + marker.len()..];
-        !(rest.starts_with("/docs/") || rest.starts_with("/README"))
+        !PUBLIC.iter().any(|p| rest.starts_with(p))
     })
 }
 

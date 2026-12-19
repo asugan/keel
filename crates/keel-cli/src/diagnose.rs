@@ -132,6 +132,10 @@ fn advice(code: Code) -> (&'static str, Option<&'static str>) {
             "Check systemctl --user status and the journal for memory limit failures.",
             None,
         ),
+        Code::TOKEN_LIMIT => (
+            "Count the attempt as failed; read trace.json for where the tokens went.",
+            None,
+        ),
         _ => unreachable!("undocumented code {code}"),
     }
 }

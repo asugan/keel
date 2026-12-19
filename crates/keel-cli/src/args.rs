@@ -36,6 +36,7 @@ const BENCH_RUN_OPTIONS: &[&str] = &[
     "--thinking",
     "--env",
     "--timeout",
+    "--max-tokens",
     "--work",
     "--out",
     "--verbose",
@@ -123,6 +124,8 @@ pub struct BenchRunArgs {
     pub env: Vec<(String, String)>,
     /// Limit for the agent.
     pub timeout: Duration,
+    /// Stop the agent once its session has used more tokens than this.
+    pub max_tokens: Option<u64>,
     pub work: Option<PathBuf>,
     pub out: Option<PathBuf>,
     pub verbose: bool,
@@ -138,6 +141,7 @@ impl BenchRunArgs {
             thinking: "xhigh".into(),
             env: Vec::new(),
             timeout: crate::bench::DEFAULT_TIMEOUT,
+            max_tokens: None,
             work: None,
             out: None,
             verbose: false,
@@ -164,6 +168,15 @@ impl BenchRunArgs {
                     let v = value()?;
                     bench.timeout = crate::verify::parse_secs(v)
                         .map_err(|err| bad(format!("--timeout: {err}")))?;
+                }
+                "--max-tokens" => {
+                    let v = value()?;
+                    bench.max_tokens =
+                        Some(v.parse().ok().filter(|&n: &u64| n > 0).ok_or_else(|| {
+                            bad(format!(
+                                "--max-tokens: expected a positive number, got {v:?}"
+                            ))
+                        })?);
                 }
                 "--work" => bench.work = Some(value()?.into()),
                 "--out" => bench.out = Some(value()?.into()),

@@ -1,0 +1,331 @@
+{
+  "6a-b01-keel": [
+    {
+      "accepted": false,
+      "case": "start",
+      "expected": false,
+      "failed": [
+        "patrol",
+        "hit",
+        "again",
+        "near"
+      ]
+    },
+    {
+      "accepted": true,
+      "case": "reference",
+      "expected": true,
+      "failed": []
+    },
+    {
+      "accepted": false,
+      "case": "wrong-coin-edited",
+      "expected": false,
+      "failed": [
+        "coin",
+        "hit"
+      ]
+    },
+    {
+      "accepted": false,
+      "case": "wrong-no-reset",
+      "expected": false,
+      "failed": [
+        "hit",
+        "again"
+      ]
+    },
+    {
+      "accepted": false,
+      "case": "wrong-once",
+      "expected": false,
+      "failed": [
+        "again"
+      ]
+    },
+    {
+      "accepted": false,
+      "case": "wrong-stationary",
+      "expected": false,
+      "failed": [
+        "patrol",
+        "hit",
+        "again"
+      ]
+    }
+  ],
+  "6a-b01-phaser": [
+    {
+      "accepted": false,
+      "case": "start",
+      "expected": false,
+      "failed": [
+        "patrol",
+        "hit",
+        "again",
+        "near"
+      ]
+    },
+    {
+      "accepted": true,
+      "case": "reference",
+      "expected": true,
+      "failed": []
+    },
+    {
+      "accepted": false,
+      "case": "wrong-coin-edited",
+      "expected": false,
+      "failed": [
+        "original",
+        "coin",
+        "hit"
+      ]
+    },
+    {
+      "accepted": false,
+      "case": "wrong-no-reset",
+      "expected": false,
+      "failed": [
+        "checks",
+        "hit",
+        "again"
+      ]
+    },
+    {
+      "accepted": false,
+      "case": "wrong-once",
+      "expected": false,
+      "failed": [
+        "checks",
+        "again"
+      ]
+    },
+    {
+      "accepted": false,
+      "case": "wrong-stationary",
+      "expected": false,
+      "failed": [
+        "checks",
+        "patrol",
+        "hit",
+        "again"
+      ]
+    }
+  ],
+  "6a-b02-keel": [
+    {
+      "accepted": false,
+      "case": "start",
+      "expected": false,
+      "failed": [
+        "state",
+        "image-idle",
+        "image-run-early",
+        "image-run-late",
+        "image-run-wrapped",
+        "image-left",
+        "image-stopped-left",
+        "image-restart"
+      ]
+    },
+    {
+      "accepted": true,
+      "case": "reference",
+      "expected": true,
+      "failed": []
+    },
+    {
+      "accepted": false,
+      "case": "wrong-always-idle",
+      "expected": false,
+      "failed": [
+        "image-run-early",
+        "image-run-late",
+        "image-run-wrapped",
+        "image-left",
+        "image-restart"
+      ]
+    },
+    {
+      "accepted": false,
+      "case": "wrong-facing-resets",
+      "expected": false,
+      "failed": [
+        "state",
+        "image-stopped-left"
+      ]
+    },
+    {
+      "accepted": false,
+      "case": "wrong-no-flip",
+      "expected": false,
+      "failed": [
+        "image-left",
+        "image-stopped-left"
+      ]
+    },
+    {
+      "accepted": false,
+      "case": "wrong-run-from-game-start",
+      "expected": false,
+      "failed": [
+        "image-run-early",
+        "image-run-late",
+        "image-run-wrapped",
+        "image-left",
+        "image-restart"
+      ]
+    },
+    {
+      "accepted": false,
+      "case": "wrong-uniform-frames",
+      "expected": false,
+      "failed": [
+        "image-run-late",
+        "image-run-wrapped",
+        "image-left",
+        "image-restart"
+      ]
+    },
+    {
+      "accepted": false,
+      "case": "wrong-view-counter",
+      "expected": false,
+      "failed": [
+        "image-idle",
+        "image-run-early",
+        "image-run-late",
+        "image-run-wrapped",
+        "image-left",
+        "image-restart"
+      ]
+    }
+  ],
+  "6a-b02-phaser": [
+    {
+      "accepted": false,
+      "case": "start",
+      "expected": false,
+      "failed": [
+        "state",
+        "image-idle",
+        "image-run-early",
+        "image-run-late",
+        "image-run-wrapped",
+        "image-left",
+        "image-stopped-left",
+        "image-restart"
+      ]
+    },
+    {
+      "accepted": true,
+      "case": "reference",
+      "expected": true,
+      "failed": []
+    },
+    {
+      "accepted": false,
+      "case": "wrong-always-idle",
+      "expected": false,
+      "failed": [
+        "image-run-early",
+        "image-run-late",
+        "image-run-wrapped",
+        "image-left",
+        "image-restart"
+      ]
+    },
+    {
+      "accepted": false,
+      "case": "wrong-facing-resets",
+      "expected": false,
+      "failed": [
+        "checks",
+        "state",
+        "image-stopped-left"
+      ]
+    },
+    {
+      "accepted": false,
+      "case": "wrong-no-flip",
+      "expected": false,
+      "failed": [
+        "image-left",
+        "image-stopped-left"
+      ]
+    },
+    {
+      "accepted": false,
+      "case": "wrong-run-resumes",
+      "expected": false,
+      "failed": [
+        "state",
+        "image-restart"
+      ]
+    },
+    {
+      "accepted": false,
+      "case": "wrong-uniform-frames",
+      "expected": false,
+      "failed": [
+        "image-idle",
+        "image-run-late",
+        "image-run-wrapped",
+        "image-left",
+        "image-stopped-left",
+        "image-restart"
+      ]
+    }
+  ],
+  "6a-b06-keel": [
+    {
+      "accepted": false,
+      "case": "start",
+      "expected": false,
+      "failed": [
+        "reported",
+        "below"
+      ]
+    },
+    {
+      "accepted": true,
+      "case": "reference",
+      "expected": true,
+      "failed": []
+    },
+    {
+      "accepted": false,
+      "case": "wrong-upper-only",
+      "expected": false,
+      "failed": [
+        "below"
+      ]
+    }
+  ],
+  "6a-b06-phaser": [
+    {
+      "accepted": false,
+      "case": "start",
+      "expected": false,
+      "failed": [
+        "reported",
+        "below"
+      ]
+    },
+    {
+      "accepted": true,
+      "case": "reference",
+      "expected": true,
+      "failed": []
+    },
+    {
+      "accepted": false,
+      "case": "wrong-upper-only",
+      "expected": false,
+      "failed": [
+        "below"
+      ]
+    }
+  ]
+}

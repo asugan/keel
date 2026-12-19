@@ -1,0 +1,12 @@
+--- a/src/sim.rs
++++ b/src/sim.rs
+@@ -48,7 +48,8 @@
+ 
+         let reach = (PLAYER_SIZE + COIN_SIZE) / 2.0;
+         if (self.player[0] - self.coin[0]).abs() < reach
+-            && (self.player[1] - self.coin[1]).abs() <= reach
++            && self.player[1] > self.coin[1] - reach
++            && self.player[1] <= self.coin[1] + reach
+         {
+             self.score += 1;
+             self.coin = [

@@ -1,0 +1,134 @@
+diff --git a/assets/sprites/hero.json b/assets/sprites/hero.json
+new file mode 100644
+index 0000000..9f27cc3
+--- /dev/null
++++ b/assets/sprites/hero.json
+@@ -0,0 +1,105 @@
++{ "frames": [
++   {
++    "filename": "0",
++    "frame": { "x": 0, "y": 0, "w": 16, "h": 16 },
++    "rotated": false,
++    "trimmed": false,
++    "spriteSourceSize": { "x": 0, "y": 0, "w": 16, "h": 16 },
++    "sourceSize": { "w": 16, "h": 16 },
++    "duration": 400
++   },
++   {
++    "filename": "1",
++    "frame": { "x": 16, "y": 0, "w": 16, "h": 16 },
++    "rotated": false,
++    "trimmed": false,
++    "spriteSourceSize": { "x": 0, "y": 0, "w": 16, "h": 16 },
++    "sourceSize": { "w": 16, "h": 16 },
++    "duration": 100
++   },
++   {
++    "filename": "2",
++    "frame": { "x": 32, "y": 0, "w": 16, "h": 16 },
++    "rotated": false,
++    "trimmed": false,
++    "spriteSourceSize": { "x": 0, "y": 0, "w": 16, "h": 16 },
++    "sourceSize": { "w": 16, "h": 16 },
++    "duration": 400
++   },
++   {
++    "filename": "3",
++    "frame": { "x": 48, "y": 0, "w": 16, "h": 16 },
++    "rotated": false,
++    "trimmed": false,
++    "spriteSourceSize": { "x": 0, "y": 0, "w": 16, "h": 16 },
++    "sourceSize": { "w": 16, "h": 16 },
++    "duration": 100
++   },
++   {
++    "filename": "4",
++    "frame": { "x": 64, "y": 0, "w": 16, "h": 16 },
++    "rotated": false,
++    "trimmed": false,
++    "spriteSourceSize": { "x": 0, "y": 0, "w": 16, "h": 16 },
++    "sourceSize": { "w": 16, "h": 16 },
++    "duration": 60
++   },
++   {
++    "filename": "5",
++    "frame": { "x": 0, "y": 16, "w": 16, "h": 16 },
++    "rotated": false,
++    "trimmed": false,
++    "spriteSourceSize": { "x": 0, "y": 0, "w": 16, "h": 16 },
++    "sourceSize": { "w": 16, "h": 16 },
++    "duration": 120
++   },
++   {
++    "filename": "6",
++    "frame": { "x": 16, "y": 16, "w": 16, "h": 16 },
++    "rotated": false,
++    "trimmed": false,
++    "spriteSourceSize": { "x": 0, "y": 0, "w": 16, "h": 16 },
++    "sourceSize": { "w": 16, "h": 16 },
++    "duration": 60
++   },
++   {
++    "filename": "7",
++    "frame": { "x": 32, "y": 16, "w": 16, "h": 16 },
++    "rotated": false,
++    "trimmed": false,
++    "spriteSourceSize": { "x": 0, "y": 0, "w": 16, "h": 16 },
++    "sourceSize": { "w": 16, "h": 16 },
++    "duration": 120
++   },
++   {
++    "filename": "8",
++    "frame": { "x": 48, "y": 16, "w": 16, "h": 16 },
++    "rotated": false,
++    "trimmed": false,
++    "spriteSourceSize": { "x": 0, "y": 0, "w": 16, "h": 16 },
++    "sourceSize": { "w": 16, "h": 16 },
++    "duration": 60
++   },
++   {
++    "filename": "9",
++    "frame": { "x": 64, "y": 16, "w": 16, "h": 16 },
++    "rotated": false,
++    "trimmed": false,
++    "spriteSourceSize": { "x": 0, "y": 0, "w": 16, "h": 16 },
++    "sourceSize": { "w": 16, "h": 16 },
++    "duration": 120
++   }
++ ],
++ "meta": {
++  "app": "http://www.aseprite.org/",
++  "version": "1.x-dev",
++  "image": "hero.png",
++  "format": "RGBA8888",
++  "size": { "w": 80, "h": 32 },
++  "scale": "1",
++  "frameTags": [
++   { "name": "idle", "from": 0, "to": 3, "direction": "forward", "color": "#000000ff" },
++   { "name": "run", "from": 4, "to": 9, "direction": "forward", "color": "#000000ff" }
++  ]
++ }
++}
+diff --git a/assets/sprites/hero.png b/assets/sprites/hero.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..9e25d0f57ab94c3f658230d50508abffbabb5efc
+GIT binary patch
+literal 682
+zcmV;b0#*HqP)<h;3K|Lk000e1NJLTq002+`001Be1^@s6g){$b00001b5ch_0Itp)
+z=>Px%WJyFpRA_<im?3Y%P!PwDg;`WZgG3aEnAvy0FhTeNEK>wA(ag<PE>k4?0t7(~
+zAA>A&Adm!snuVlOWsml~_U_$#eUNaf9Q|GYcaOf7Kfo<mQIjP-KS;#S``uc4o+`M!
+z>!9e*ec|~*^72qW%T1O?^boi_I9@=i{<<s)0Pyzy`d^?If#(MaMTp410YIx4p?G-%
+z_-k|dlV)W9$^nY8i9={SKC^B^TMb}%$^y!wsQ<fcV!vD0Cd=bljxszhFN;kaviDIe
+zPt`Bo1G}?T?!-mEjS|7-(;AyNJbk7v0EegQKTD|KY?0mmH}Sm&diYo#+kh=zM}O`X
+z1_1b;#<|?*{TFQF5IjFnis$l04RmL#)6>-!ucKc&Kv|3qLumD)(+XfY9lopq+dM@-
+z>M48)F**#z+fZu&99|V?1KjV{wMD<J{Se^tu0uz^bR$(2$A~b&yL=0f>2D4q008*;
+zcq$(t06=FvPf|cUF1xr1-sJ+Sw5B!DcaY}?NeYR_*x>S=@jOYJ5sz*2I$AF>Trc1)
+zDhw-6#cTHyS$-h3fQ-FnKauSRR_&*m<}bz%<PJa#uAivGSEV2IUzp;@Vf?hB|Dvw_
+zM5=z}9$1y1W}1hJ^=lcbw){ZXej?istjbR-VlljHKTynT8LC`Ajml<u*M6XwNBe;$
+z{j{=QfQ_)F->9K_?S7&$KhTt)milPhDeg5QbxpR@F!x=ReqvU8(e-mlRTI?J?~Lb3
+z*~L}jv*%Mh#q1_uWQJnuGzSrl&DuXYew?fhCn&YDdO13b^l)u{TGe|00QGcT%MgqO
+Qi~s-t07*qoM6N<$f*4;vApigX
+
+literal 0
+HcmV?d00001
+

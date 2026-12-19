@@ -111,13 +111,18 @@ echo Done.
 }
 
 fn bench(dir: &Path, agent: &Path) -> (i32, Value, String) {
+    bench_with(dir, agent, "bench/tasks/fix", &[])
+}
+
+fn bench_with(dir: &Path, agent: &Path, task: &str, extra: &[&str]) -> (i32, Value, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_keel"))
-        .args(["bench", "run", "bench/tasks/fix", "--agent"])
+        .args(["bench", "run", task, "--agent"])
         .arg(agent)
         .args(["--env", "BENCH_X=1", "--work"])
         .arg(dir.join("work"))
         // Relative to the project, not to the work directory the agent runs in.
         .args(["--out", "out"])
+        .args(extra)
         .env("DISPLAY", ":99")
         .env("PI_SESSION_FILE", "/parent/session.jsonl")
         .current_dir(dir.join("repo"))
@@ -132,6 +137,34 @@ fn bench(dir: &Path, agent: &Path) -> (i32, Value, String) {
     )
 }
 
+/// A fake agent that runs `body`; `$dir` is its session directory.
+fn agent_script(dir: &Path, name: &str, body: &str) -> PathBuf {
+    let agent = dir.join(name);
+    std::fs::write(
+        &agent,
+        format!(
+            "#!/bin/sh\nwhile [ $# -gt 1 ]; do\n  if [ \"$1\" = --session-dir ]; then dir=$2; fi\n  shift\ndone\n{body}\n"
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&agent, std::fs::Permissions::from_mode(0o755)).unwrap();
+    agent
+}
+
+/// A session of one request that used 1,000 tokens.
+const SESSION: &str = r#"mkdir -p "$dir"
+cat > "$dir/s.jsonl" <<'EOF'
+{"type":"session","version":3,"id":"s","timestamp":"t","cwd":"/w"}
+{"type":"model_change","id":"a","parentId":null,"timestamp":"t","provider":"fake","modelId":"m1"}
+{"type":"message","id":"b","parentId":"a","timestamp":"t","message":{"role":"user","content":"Fix the project.","timestamp":1000}}
+{"type":"message","id":"c","parentId":"b","timestamp":"t","message":{"role":"assistant","content":[{"type":"text","text":"Thinking."}],"usage":{"input":990,"output":10},"stopReason":"stop","durationMs":100,"timestamp":1000}}
+EOF"#;
+
+fn read_trace(dir: &Path) -> Value {
+    serde_json::from_str(&std::fs::read_to_string(dir.join("repo/out/trace.json")).unwrap())
+        .unwrap()
+}
+
 #[test]
 fn an_accepted_run_writes_its_trace() {
     let (dir, agent) = project("accepted", true);
@@ -139,6 +172,7 @@ fn an_accepted_run_writes_its_trace() {
     assert_eq!(status, 0, "{json} {stderr}");
     assert_eq!(stderr, "");
     assert_eq!(json["accepted"], true);
+    assert_eq!(json["outcome"], "accepted");
     assert_eq!(json["task"], "fix");
     assert_eq!(json["model"], "fake/m1");
     assert_eq!(json["tokens"], 125);
@@ -162,6 +196,7 @@ fn an_accepted_run_writes_its_trace() {
     assert_eq!(trace["engine_lookups"], Value::Null);
     assert_eq!(trace["start_tree"].as_str().unwrap().len(), 40);
     assert!(dir.join("repo/out/changes.diff").is_file());
+    assert!(dir.join("repo/out/logs/hidden.log").is_file());
 }
 
 #[test]
@@ -170,6 +205,7 @@ fn a_rejected_run_still_has_a_trace() {
     let (status, json, stderr) = bench(&dir, &agent);
     assert_eq!(status, 1, "{json}");
     assert_eq!(json["error_code"], "E405");
+    assert_eq!(json["outcome"], "rejected");
     assert_eq!(json["accepted"], false);
     assert_eq!(json["failed"], serde_json::json!(["gone"]));
     assert!(stderr.starts_with("error[E405]: task fix:"), "{stderr}");
@@ -178,6 +214,131 @@ fn a_rejected_run_still_has_a_trace() {
     // A second run reuses the work directory from scratch.
     let (status, json, _) = bench(&dir, &agent);
     assert_eq!(status, 1, "{json}");
+}
+
+#[test]
+fn a_run_without_a_session_is_still_recorded() {
+    let (dir, _) = project("no-session", true);
+    let agent = agent_script(&dir, "silent-pi", "rm broken; echo no model >&2; exit 0");
+    let (status, json, stderr) = bench(&dir, &agent);
+    assert_eq!(status, 4, "{json}");
+    assert_eq!(json["error_code"], "E509");
+    assert_eq!(json["outcome"], "no_session");
+    assert!(stderr.contains("left no session"), "{stderr}");
+    // The result is checked anyway; the cost is unknown, not zero.
+    assert_eq!(json["accepted"], true);
+    assert_eq!(json["tokens"], Value::Null);
+    let trace = read_trace(&dir);
+    assert_eq!(trace["outcome"], "no_session");
+    assert_eq!(trace["session"], Value::Null);
+    assert_eq!(trace["tokens"], Value::Null);
+    assert_eq!(trace["agent_exit"], 0);
+    assert_eq!(trace["changes"][0]["path"], "broken");
+}
+
+#[test]
+fn a_timeout_is_recorded_with_its_session() {
+    let (dir, _) = project("timeout", true);
+    let agent = agent_script(&dir, "slow-pi", &format!("{SESSION}\nexec sleep 60"));
+    let (status, json, _) = bench_with(&dir, &agent, "bench/tasks/fix", &["--timeout", "2"]);
+    assert_eq!(status, 4, "{json}");
+    assert_eq!(json["error_code"], "E505");
+    assert_eq!(json["outcome"], "timed_out");
+    assert_eq!(json["tokens"], 1000);
+    let trace = read_trace(&dir);
+    assert_eq!(trace["outcome"], "timed_out");
+    assert_eq!(trace["agent_exit"], Value::Null);
+    assert_eq!(trace["accepted"], false);
+}
+
+#[test]
+fn the_token_ceiling_stops_the_agent() {
+    let (dir, _) = project("tokens", true);
+    let agent = agent_script(&dir, "costly-pi", &format!("{SESSION}\nexec sleep 60"));
+    let started = std::time::Instant::now();
+    let (status, json, stderr) =
+        bench_with(&dir, &agent, "bench/tasks/fix", &["--max-tokens", "999"]);
+    assert!(started.elapsed().as_secs() < 30, "stopped early");
+    assert_eq!(status, 4, "{json}");
+    assert_eq!(json["error_code"], "E511");
+    assert_eq!(json["outcome"], "token_limit");
+    assert!(stderr.contains("used 1000 tokens"), "{stderr}");
+    let trace = read_trace(&dir);
+    assert_eq!(trace["max_tokens"], 999);
+    assert_eq!(trace["tokens"]["total"], 1000);
+
+    // A fast agent can finish between polls. Even a correct fix then fails the budget.
+    let fast = agent_script(&dir, "fast-pi", &format!("rm broken\n{SESSION}"));
+    let (status, json, _) = bench_with(&dir, &fast, "bench/tasks/fix", &["--max-tokens", "999"]);
+    assert_eq!(status, 4, "{json}");
+    assert_eq!(json["outcome"], "token_limit");
+    assert_eq!(json["accepted"], true);
+
+    // Under the ceiling the agent finishes normally.
+    let agent = agent_script(&dir, "cheap-pi", &format!("rm broken\n{SESSION}"));
+    let (status, json, _) = bench_with(&dir, &agent, "bench/tasks/fix", &["--max-tokens", "1000"]);
+    assert_eq!(status, 0, "{json}");
+    assert_eq!(json["outcome"], "accepted");
+}
+
+/// A task that starts from `bench/starters/s`: a project of another engine
+/// with its own warm-up, shared acceptance tools and lookup markers.
+#[test]
+fn a_starter_task_gets_the_starter_and_not_keel() {
+    let (dir, _) = project("starter", true);
+    let repo = dir.join("repo");
+    let starter = repo.join("bench/starters/s");
+    std::fs::create_dir_all(starter.join("project/src")).unwrap();
+    std::fs::create_dir_all(starter.join("accept")).unwrap();
+    std::fs::write(starter.join("project/src/game.txt"), "a game\n").unwrap();
+    std::fs::write(starter.join("project/.gitignore"), "/deps\n").unwrap();
+    std::fs::create_dir_all(starter.join("project/deps")).unwrap();
+    std::fs::write(starter.join("project/deps/ignored"), "x\n").unwrap();
+    std::fs::write(
+        starter.join("warm.verify"),
+        "keel-verify 1\ninstall: sh -c 'mkdir -p deps && echo installed > deps/engine'\n",
+    )
+    .unwrap();
+    std::fs::write(starter.join("accept/tool"), "shared\n").unwrap();
+    std::fs::write(starter.join("lookups"), "# engine source\ndeps/engine\n").unwrap();
+    let task = repo.join("bench/tasks/other");
+    std::fs::create_dir_all(task.join("accept")).unwrap();
+    std::fs::write(task.join("project"), "starter s\n").unwrap();
+    std::fs::write(task.join("prompt.md"), "Change the game.\n").unwrap();
+    std::fs::write(task.join("accept/own"), "own\n").unwrap();
+    std::fs::write(
+        task.join("accept.verify"),
+        "keel-verify 1\n\
+         changed: sh -c 'test \"$(cat src/game.txt)\" = \"a changed game\"'\n\
+         tools: sh -c 'test -f accept/tool && test -f accept/own'\n\
+         keel: sh -c 'test \"$(command -v keel)\" = \"$PWD-bin/keel\"'\n",
+    )
+    .unwrap();
+    let agent = agent_script(
+        &dir,
+        "starter-pi",
+        &format!(
+            "set -e\ntest -f src/game.txt && test ! -e deps/ignored && test ! -e bench\n\
+             test ! -e .bench-warm.verify && test \"$(cat deps/engine)\" = installed\n\
+             case \":$PATH:\" in *-bin:*) exit 9;; esac\n\
+             test -z \"$(git status --porcelain)\"\n\
+             echo 'a changed game' > src/game.txt\n{}",
+            SESSION.replace(
+                r#""content":[{"type":"text","text":"Thinking."}]"#,
+                r#""content":[{"type":"toolCall","id":"1","name":"bash","arguments":{"command":"cat deps/engine/x.js"}}]"#
+            )
+        ),
+    );
+    let (status, json, stderr) = bench_with(&dir, &agent, "bench/tasks/other", &[]);
+    assert_eq!(status, 0, "{json} {stderr}");
+    assert_eq!(json["outcome"], "accepted");
+    let trace = read_trace(&dir);
+    assert_eq!(trace["project"]["kind"], "starter");
+    assert_eq!(trace["project"]["name"], "s");
+    assert_eq!(trace["before"]["passed"], true);
+    assert_eq!(trace["before"]["report"]["passed"][0], "install");
+    assert_eq!(trace["changes"].as_array().unwrap().len(), 1);
+    assert_eq!(trace["engine_lookups"]["count"], 1);
 }
 
 #[test]

@@ -1,0 +1,19 @@
+keel-scenario 1
+# Running while a direction is held; facing follows the last horizontal
+# move and survives stopping and moving only up or down.
+seed 1
+ticks 120
+10 +left
+40 -left
+60 +up
+80 -up +right
+100 -right
+expect 0..=10 player.running = false
+expect 0..=10 player.facing_left = false
+expect 12..=40 player.running = true
+expect 12..=80 player.facing_left = true
+expect 42..=60 player.running = false
+expect 62..=80 player.running = true
+expect 82..=end player.facing_left = false
+expect 82..=100 player.running = true
+expect 102..=end player.running = false

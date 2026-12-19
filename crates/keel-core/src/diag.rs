@@ -131,6 +131,9 @@ impl Code {
     pub const AGENT_FAILED: Code = Code(509);
     /// Benchmark memory limits could not be applied or the scope stopped.
     pub const BENCH_SCOPE: Code = Code(510);
+    /// `keel bench run --max-tokens`: the agent's session passed the token
+    /// ceiling and was stopped.
+    pub const TOKEN_LIMIT: Code = Code(511);
 
     /// Every code, in order.
     pub const ALL: &'static [Code] = &[
@@ -183,6 +186,7 @@ impl Code {
         Self::BROWSER_FAILED,
         Self::AGENT_FAILED,
         Self::BENCH_SCOPE,
+        Self::TOKEN_LIMIT,
     ];
 
     /// The number, e.g. 402 for `E402`.

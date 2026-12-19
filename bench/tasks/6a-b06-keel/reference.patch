@@ -1,0 +1,13 @@
+--- a/src/sim.rs
++++ b/src/sim.rs
+@@ -47,9 +47,7 @@
+         }
+ 
+         let reach = (PLAYER_SIZE + COIN_SIZE) / 2.0;
+-        if (self.player[0] - self.coin[0]).abs() < reach
+-            && (self.player[1] - self.coin[1]).abs() <= reach
+-        {
++        if (0..2).all(|axis| (self.player[axis] - self.coin[axis]).abs() < reach) {
+             self.score += 1;
+             self.coin = [
+                 tick.rng.range_f32(COIN_SIZE, FIELD[0] - COIN_SIZE),

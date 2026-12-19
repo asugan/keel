@@ -1,0 +1,18 @@
+keel-scenario 1
+# No input: the enemy patrols x 160 on its own, from y 30 down to the
+# bottom edge (y 174), up to the top edge (y 6) and down again, at one
+# unit per tick. The player at x 80 never meets it.
+seed 1
+ticks 400
+expect 0 enemy.x = 160
+expect 0 enemy.y = 30
+expect 60 enemy.y = 90 within 1
+expect 140 enemy.y = 170 within 2
+expect 200 enemy.y = 118 within 3
+expect 300 enemy.y = 18 within 3
+expect 360 enemy.y = 54 within 4
+expect 0..=end enemy.x = 160
+expect 0..=end enemy.y >= 5
+expect 0..=end enemy.y <= 175
+expect 0..=end lives = 3
+expect 0..=end player.x = 80

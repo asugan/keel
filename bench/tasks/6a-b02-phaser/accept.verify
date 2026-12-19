@@ -1,0 +1,34 @@
+keel-verify 1
+# Acceptance for bench task 6a-b02-phaser (cross-engine pilot, v1). `keel
+# bench run` runs it from the agent's copy of the Phaser starter after the
+# agent stops; the agent never sees this directory. Scenarios and capture
+# regions are those of 6a-b02-keel, run by accept/scenario.mjs in headless
+# Chrome. The reference captures match 6a-b02-keel's in every region.
+timeout 900
+install: npm ci --prefer-offline --no-audit --no-fund
+# The project's own checks, including any the agent added, pass.
+checks: npm run verify
+# The original type check and tests still hold, even if they were edited.
+original: sh accept/original-tests.sh
+# The supplied sheet is used as it is.
+assets: git diff --exit-code --stat refs/bench/start -- assets
+build: npx vite build --outDir accept/dist --emptyOutDir
+coin: node accept/scenario.mjs accept/coin.scenario
+# Hidden: running and facing as state fields.
+state: node accept/scenario.mjs accept/state.scenario
+# Hidden: what is drawn, compared with the reference solution's capture in a
+# 60x60 pixel square around the hero (960x540, 3 pixels per unit, y 90).
+# standing still at tick 33: idle frame 2 (500-900 ms)
+image-idle: sh -c 'node accept/scenario.mjs accept/img-idle.scenario --screenshot target/accept/idle.png >/dev/null && exec keel image compare target/accept/idle.png accept/idle.png --region 210,240,60,60 --diff target/accept/idle-diff.png'
+# 7 ticks into a run to the right: run frame 1 (60-180 ms)
+image-run-early: sh -c 'node accept/scenario.mjs accept/img-run-early.scenario --screenshot target/accept/run-early.png >/dev/null && exec keel image compare target/accept/run-early.png accept/run-early.png --region 252,240,60,60 --diff target/accept/run-early-diff.png'
+# 28 ticks into the run: frame 5 (420-540 ms); 100 ms frames would show 4
+image-run-late: sh -c 'node accept/scenario.mjs accept/img-run-late.scenario --screenshot target/accept/run-late.png >/dev/null && exec keel image compare target/accept/run-late.png accept/run-late.png --region 378,240,60,60 --diff target/accept/run-late-diff.png'
+# 38 ticks in, after the loop: frame 1 again; 100 ms frames would show 0
+image-run-wrapped: sh -c 'node accept/scenario.mjs accept/img-run-wrapped.scenario --screenshot target/accept/run-wrapped.png >/dev/null && exec keel image compare target/accept/run-wrapped.png accept/run-wrapped.png --region 438,240,60,60 --diff target/accept/run-wrapped-diff.png'
+# running left: the run frame mirrored
+image-left: sh -c 'node accept/scenario.mjs accept/img-left.scenario --screenshot target/accept/left.png >/dev/null && exec keel image compare target/accept/left.png accept/left.png --region 42,240,60,60 --diff target/accept/left-diff.png'
+# stopped after moving left: idle, still mirrored
+image-stopped-left: sh -c 'node accept/scenario.mjs accept/img-stopped-left.scenario --screenshot target/accept/stopped-left.png >/dev/null && exec keel image compare target/accept/stopped-left.png accept/stopped-left.png --region 168,240,60,60 --diff target/accept/stopped-left-diff.png'
+# stop, then run again: run starts over at frame 1, not where a clip timed from the start of the game would be
+image-restart: sh -c 'node accept/scenario.mjs accept/img-restart.scenario --screenshot target/accept/restart.png >/dev/null && exec keel image compare target/accept/restart.png accept/restart.png --region 360,240,60,60 --diff target/accept/restart-diff.png'

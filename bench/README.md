@@ -25,7 +25,9 @@ Run one benchmark at a time: separate invocations have separate budgets. Buildin
 4. **Accept.** All changes are staged and saved as `changes.diff`. The task's `accept.verify` and `accept/` are copied in and run with the `keel` binary that started the run, not the agent's copy.
 5. **Trace.** `trace.json` combines the session (see below) with the run: task, base commit, whether the project had uncommitted changes, `project` (`copy`, or `keel new` with the game's name and the engine copy), `start_tree`, environment, warm-up time, wall time, the agent's exit status, changed files, `engine_lookups` and acceptance.
 
-Stdout gets one JSON line: accepted or not, the failed acceptance checks, tokens, requests, tool calls, retries, wall time and the trace path. A rejected result exits with `E405`, an agent that fails or leaves no session with `E509`, a timeout with `E505`. The trace is written in each case where a session exists.
+Stdout gets one JSON line: accepted or not, the failed acceptance checks, tokens, requests, tool calls, retries, wall time and the trace path. A rejected result exits with `E405`, an agent that fails or leaves no session with `E509`, a timeout with `E505`. After acceptance, the runner writes `trace.json` even for a missing or malformed session. Use `outcome` for scoring; `accepted` only describes the hidden checks, which can pass even after a timeout. Missing session costs are unknown. Check logs and captures are copied to `logs/` and `captures/` in the run directory.
+
+`--max-tokens N` is an optional **soft stop**, not a spending guarantee. Every two seconds and again on exit the runner sums usage from readable Pi sessions, cache reads included. Over N means `token_limit` (E511), even for a passing diff. Delayed writes, incomplete logs and calls already in flight can exceed N. See the [6A preflight](pilot/README.md) before launching scored runs.
 
 The run directory (`target/keel/bench/TASK/UNIX_TIME`, or `--out`) holds `trace.json`, `session/*.jsonl` (the full conversation), `agent.out` (the final answer), `agent.err`, `before.log`, `accept.log` and `changes.diff`.
 
@@ -34,13 +36,15 @@ The run directory (`target/keel/bench/TASK/UNIX_TIME`, or `--out`) holds `trace.
 ```text
 bench/tasks/NAME/
   prompt.md        the prompt, verbatim. Write it like a user would, without the answer.
-  project          optional: `keel new NAME`, to start from a new game instead of this repository
+  project          optional: `keel new NAME` or `starter NAME` (see below)
   setup.patch      optional: applied to the copy first (`git apply`), e.g. to plant a bug
   accept.verify    keel-verify file of acceptance checks, run from the copy's root
   accept/          optional: files those checks need, copied to accept/
   reference.patch  a known-good solution, applied to the starting state
   wrong-*.patch    plausible wrong solutions
 ```
+
+`starter NAME` copies git-listed files from `bench/starters/NAME/project/`, runs optional `warm.verify` before timing and overlays shared `accept/` before the task's own acceptance files. `lookups` lists candidate source markers. The runner does not prepend its CLI to the starter agent's PATH. See [Phaser](starters/phaser/README.md). Workspace copying is not an OS sandbox: shell access still needs isolation for a scored campaign.
 
 Acceptance should hold any correct solution and reject wrong ones: run the project's own checks, add hidden checks for what the visible ones do not cover, and protect the files a solution must not change with `git diff --exit-code --stat refs/bench/start -- PATHS`. Before trusting a task, and again on each revision a task runs against, check that:
 

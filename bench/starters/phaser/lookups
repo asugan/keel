@@ -1,0 +1,3 @@
+# A tool call that mentions this path is a candidate Phaser source lookup.
+# Its public docs are not counted: docs/, README, skills/ and types/.
+node_modules/phaser

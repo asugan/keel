@@ -1,0 +1,16 @@
+{
+  "time": 1797635648.1207778,
+  "first_slot": 6,
+  "scripts": {
+    "campaign.py": "2c248b5f5771059e331a653b53ca5919c17ffcbc8bd538e244ebb02390ffbb40",
+    "report.py": "19a1f1e89c3297c030092ed2f20d6a5f163c735ee3ede2fc09f474400890a842",
+    "chrome.sh": "46a421363b0b58abf79c1f0a62b6f553495f7c76b1bb86ac06afb1ddc0faaf45",
+    "README.md": "2496f8504ab92e9ed070702e2672de9eeb184fc7239c5dad97c15c0c8db198c0",
+    "plan.py": "39eaab0553c3a99766312635b3654ac68c031bf7357b21810742bdfd4145df57",
+    "browser.py": "03faeefd1f8fa8f292bcd2adf256042f62c9d1f1325460315bfa301303232181",
+    "agent.py": "4753a488ba88c65e754c511cc232736361fc1f001d2bfc00017902738fa35c8e",
+    "reference.sh": "cb11bca73be7304f5504d7c55adc330db07876f4010814715088547a6c5edb40",
+    "continue_after_refresh.py": "7484f8696538d47ce2edef73ef475c981b579f3a3441c092cf20f9bb4687ae9f"
+  },
+  "reason": "Slot 5 E509: Pi could not persist its OAuth refresh. Permit write on existing auth file only. No changes to model, game, checks, prompts or budget. No retry."
+}

@@ -1,0 +1,11 @@
+--- a/src/GameScene.ts
++++ b/src/GameScene.ts
+@@ -58,7 +58,7 @@
+     this.player.y = Phaser.Math.Clamp(this.player.y + dir.y * this.speed * dt, half, FIELD.height - half);
+ 
+     const reach = (PLAYER_SIZE + COIN_SIZE) / 2;
+-    if (Math.abs(this.player.x - this.coin.x) < reach && Math.abs(this.player.y - this.coin.y) <= reach) {
++    if (Math.abs(this.player.x - this.coin.x) < reach && Math.abs(this.player.y - this.coin.y) < reach) {
+       this.score += 1;
+       this.scoreText.setText(`SCORE ${this.score}`);
+       this.coin.setPosition(

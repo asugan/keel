@@ -1,0 +1,90 @@
+diff --git a/src/GameScene.ts b/src/GameScene.ts
+index 517a652..2809f82 100644
+--- a/src/GameScene.ts
++++ b/src/GameScene.ts
+@@ -9,7 +9,10 @@ type Keys = Record<'left' | 'right' | 'up' | 'down' | 'a' | 'd' | 'w' | 's', Pha
+ 
+ /** A player that walks into a coin. Arrow keys or WASD. */
+ export class GameScene extends Phaser.Scene {
+-  private player!: Phaser.GameObjects.Rectangle;
++  private player!: Phaser.GameObjects.Sprite;
++  private running = false;
++  /** The hero art faces right; true once the player last moved left. */
++  private facingLeft = false;
+   private coin!: Phaser.GameObjects.Rectangle;
+   private scoreText!: Phaser.GameObjects.Text;
+   private keys!: Keys;
+@@ -23,12 +26,22 @@ export class GameScene extends Phaser.Scene {
+     super('Game');
+   }
+ 
++  preload() {
++    this.load.aseprite('hero', 'sprites/hero.png', 'sprites/hero.json');
++  }
++
+   create() {
+     this.score = 0;
++    this.running = false;
++    this.facingLeft = false;
++    if (!this.anims.exists('run')) {
++      this.anims.createFromAseprite('hero');
++    }
+     this.rng = new Phaser.Math.RandomDataGenerator(['1']);
+     this.add.rectangle(0, 0, FIELD.width, FIELD.height, 0x282c3a).setOrigin(0);
+     this.coin = this.add.rectangle(FIELD.width * 0.75, FIELD.height / 2, COIN_SIZE, COIN_SIZE, 0xf2c94c);
+-    this.player = this.add.rectangle(FIELD.width / 4, FIELD.height / 2, PLAYER_SIZE, PLAYER_SIZE, 0x5ec4ff);
++    this.player = this.add.sprite(FIELD.width / 4, FIELD.height / 2, 'hero');
++    this.player.play({ key: 'idle', repeat: -1 });
+     this.scoreText = this.add.text(4, 4, 'SCORE 0', {
+       fontFamily: 'monospace',
+       fontSize: '8px',
+@@ -53,6 +66,14 @@ export class GameScene extends Phaser.Scene {
+       Number(k.right.isDown || k.d.isDown) - Number(k.left.isDown || k.a.isDown),
+       Number(k.down.isDown || k.s.isDown) - Number(k.up.isDown || k.w.isDown),
+     ).normalize(); // length 1, so diagonals are not faster
++    const moving = dir.x !== 0 || dir.y !== 0;
++    this.facingLeft = dir.x < 0;
++    if (moving !== this.running) {
++      // From the first frame each time.
++      this.player.play({ key: moving ? 'run' : 'idle', repeat: -1 });
++      this.running = moving;
++    }
++    this.player.setFlipX(this.facingLeft);
+     const half = PLAYER_SIZE / 2;
+     this.player.x = Phaser.Math.Clamp(this.player.x + dir.x * this.speed * dt, half, FIELD.width - half);
+     this.player.y = Phaser.Math.Clamp(this.player.y + dir.y * this.speed * dt, half, FIELD.height - half);
+@@ -76,6 +97,8 @@ export class GameScene extends Phaser.Scene {
+     return {
+       'player.x': this.player.x,
+       'player.y': this.player.y,
++      'player.running': this.running,
++      'player.facing_left': this.facingLeft,
+       'coin.x': this.coin.x,
+       'coin.y': this.coin.y,
+       score: this.score,
+diff --git a/tests/hero.spec.ts b/tests/hero.spec.ts
+new file mode 100644
+index 0000000..5dd7b8f
+--- /dev/null
++++ b/tests/hero.spec.ts
+@@ -0,0 +1,20 @@
++import { expect, test } from '@playwright/test';
++import { Game } from './game';
++
++test('the hero runs while moving and faces the last horizontal direction', async ({ page }) => {
++  const game = await Game.open(page);
++  expect(await game.field('player.running')).toBe(false);
++  expect(await game.field('player.facing_left')).toBe(false);
++  await game.hold('ArrowLeft');
++  await game.step(10);
++  expect(await game.field('player.running')).toBe(true);
++  expect(await game.field('player.facing_left')).toBe(true);
++  await game.release('ArrowLeft');
++  await game.hold('ArrowUp');
++  await game.step(10);
++  expect(await game.field('player.facing_left')).toBe(true);
++  await game.release('ArrowUp');
++  await game.step(1);
++  expect(await game.field('player.running')).toBe(false);
++  expect(await game.field('player.facing_left')).toBe(true);
++});

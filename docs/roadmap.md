@@ -83,6 +83,8 @@ Prioritize the most expensive tasks observed in Phase 4. Command names below are
 
 ## Phase 6 — Comparative benchmarks
 
+[6A results](../bench/pilot/RESULTS.md): 18/18 slots reconciled, 17 accepted, one authentication failure. No overall ranking. 6B awaits explicit approval of its budget and token enforcement policy.
+
 Sprint plans: [6A — Keel vs Phaser pilot](sprint-6a.md) → [6B — four-engine comparison](sprint-6b.md) → [6C — sustained development and handoff](sprint-6c.md).
 
 - [ ] Create equivalent fixtures and acceptance tests for Keel, Defold, Phaser and Godot.

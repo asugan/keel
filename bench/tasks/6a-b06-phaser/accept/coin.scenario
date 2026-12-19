@@ -1,0 +1,14 @@
+keel-scenario 1
+# Walk right into the coin, then on to the wall.
+# The Keel template's coin.scenario, unchanged.
+seed 1
+ticks 150
+0 +right
+120 -right
+# 120 units per second is 2 per tick at 60 ticks per second. The player
+# starts at x 80 and touches the coin at x 240 once x passes 230.
+expect 60 player.x = 200
+expect 0..=75 score = 0
+expect 76 score = 1
+expect end player.x = 314
+expect 0..=end player.y = 90

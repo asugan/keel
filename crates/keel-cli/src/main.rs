@@ -102,6 +102,8 @@ keel bench run TASK   Give an agent (pi) a task in a fresh copy of the
   --thinking LEVEL      the agent's thinking level (default: xhigh)
   --env KEY=VALUE       environment for the agent and the checks (repeatable)
   --timeout SECS        limit for the agent (default 1800)
+  --max-tokens N        stop the agent once its session passes N total
+                        tokens (checked between requests; E511)
   --work DIR            the copy (default: $TMPDIR/keel-bench/TASK; its
                         target/ is kept between runs; DIR-keel and DIR-bin
                         beside it hold the engine and this keel)
@@ -112,9 +114,10 @@ keel bench run TASK   Give an agent (pi) a task in a fresh copy of the
   3 GiB soft / 5 GiB hard memory limit and 256 MiB swap per invocation.
   A task directory holds prompt.md, accept.verify (hidden acceptance checks,
   run from the copy's root afterwards), optionally project (\"keel new NAME\"
-  to start from a generated game), setup.patch (applied before the agent
-  starts) and accept/ (files the checks need). The agent runs without a
-  display, extensions, skills or MCP, with this keel first on PATH; see
+  to start from a generated game, \"starter NAME\" for bench/starters/NAME),
+  setup.patch (applied before the agent starts) and accept/ (files the
+  checks need). The agent runs without a display, extensions, skills or
+  MCP, with this keel first on PATH (not for a starter); see
   bench/README.md.
 
 keel bench check TASK  Run the acceptance checks without an agent on the

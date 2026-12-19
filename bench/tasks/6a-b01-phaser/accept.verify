@@ -1,0 +1,23 @@
+keel-verify 1
+# Acceptance for bench task 6a-b01-phaser (cross-engine pilot, v1). `keel
+# bench run` runs it from the agent's copy of the Phaser starter after the
+# agent stops; the agent never sees this directory. The hidden scenarios are
+# those of 6a-b01-keel, run by accept/scenario.mjs in headless Chrome.
+timeout 900
+# The locked dependencies, as a fresh checkout would install them.
+install: npm ci --prefer-offline --no-audit --no-fund
+# The project's own checks, including any the agent added, pass.
+checks: npm run verify
+# The original type check and tests still hold, even if they were edited.
+original: sh accept/original-tests.sh
+# The game as built from the agent's sources.
+build: npx vite build --outDir accept/dist --emptyOutDir
+# The coin still works exactly as in the Keel template's coin.scenario.
+coin: node accept/scenario.mjs accept/coin.scenario
+# Hidden scenarios: the enemy moves without input; one life per contact
+# with a reset to the start; a life again after re-entry and a stop at 0;
+# no loss two units beside it.
+patrol: node accept/scenario.mjs accept/patrol.scenario
+hit: node accept/scenario.mjs accept/hit.scenario
+again: node accept/scenario.mjs accept/again.scenario
+near: node accept/scenario.mjs accept/near.scenario

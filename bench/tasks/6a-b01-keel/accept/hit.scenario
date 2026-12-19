@@ -1,0 +1,16 @@
+keel-scenario 1
+# Walk right into the enemy as it comes down: one life lost, back to the
+# start, then on past the enemy to the coin.
+seed 1
+ticks 240
+10 +right
+expect 44 player.x = 148 within 2
+expect 0..=44 lives = 3
+# Contact at about tick 49 resets the player to x 80, still walking right.
+expect 53 player.x <= 100
+expect 54..=end lives = 2
+expect 0..=end player.y = 90
+# The coin at x 240 is reached about 76 ticks after the reset.
+expect 0..=118 score = 0
+expect 132..=end score = 1
+expect end player.x = 314

@@ -1,0 +1,745 @@
+{
+  "rows": [
+    {
+      "slot": 1,
+      "task": "6a-b01-keel",
+      "outcome": "accepted",
+      "tokens": 290070,
+      "wall_ms": 274717.9,
+      "exit": 0,
+      "chrome_s": 203.54602502300258,
+      "cache_read": 256506,
+      "cache_write": 0,
+      "tool_calls": 24,
+      "failed_tools": 2,
+      "retries": 0,
+      "failed_commands": 2,
+      "candidate_lookups": 1,
+      "files": 4,
+      "lines": 118,
+      "warm_ms": 211338.3,
+      "accept_ms": 1995.9,
+      "failures": []
+    },
+    {
+      "slot": 2,
+      "task": "6a-b01-phaser",
+      "outcome": "accepted",
+      "tokens": 177779,
+      "wall_ms": 262936.7,
+      "exit": 0,
+      "chrome_s": 3.899099987000227,
+      "cache_read": 147858,
+      "cache_write": 0,
+      "tool_calls": 17,
+      "failed_tools": 3,
+      "retries": 0,
+      "failed_commands": 2,
+      "candidate_lookups": 0,
+      "files": 2,
+      "lines": 116,
+      "warm_ms": 10972.1,
+      "accept_ms": 37496.0,
+      "failures": []
+    },
+    {
+      "slot": 3,
+      "task": "6a-b02-keel",
+      "outcome": "accepted",
+      "tokens": 347779,
+      "wall_ms": 206141.2,
+      "exit": 0,
+      "chrome_s": 182.79916071500338,
+      "cache_read": 313533,
+      "cache_write": 0,
+      "tool_calls": 40,
+      "failed_tools": 10,
+      "retries": 0,
+      "failed_commands": 5,
+      "candidate_lookups": 14,
+      "files": 2,
+      "lines": 80,
+      "warm_ms": 174881.7,
+      "accept_ms": 5925.6,
+      "failures": []
+    },
+    {
+      "slot": 4,
+      "task": "6a-b02-phaser",
+      "outcome": "accepted",
+      "tokens": 772571,
+      "wall_ms": 270380.8,
+      "exit": 0,
+      "cache_read": 716862,
+      "cache_write": 0,
+      "tool_calls": 41,
+      "failed_tools": 5,
+      "retries": 0,
+      "failed_commands": 3,
+      "candidate_lookups": 17,
+      "files": 2,
+      "lines": 87,
+      "warm_ms": 10757.5,
+      "accept_ms": 41464.5,
+      "failures": []
+    },
+    {
+      "slot": 5,
+      "task": "6a-b06-keel",
+      "outcome": "agent_failed",
+      "tokens": null,
+      "wall_ms": 1295.7,
+      "exit": 4,
+      "cache_read": null,
+      "cache_write": null,
+      "tool_calls": 0,
+      "failed_tools": 0,
+      "retries": 0,
+      "failed_commands": 0,
+      "candidate_lookups": 0,
+      "files": 0,
+      "lines": 0,
+      "warm_ms": 211776.7,
+      "accept_ms": 1704.6,
+      "failures": [
+        "reported",
+        "below"
+      ]
+    },
+    {
+      "slot": 6,
+      "task": "6a-b06-phaser",
+      "outcome": "accepted",
+      "tokens": 35634,
+      "wall_ms": 52922.4,
+      "exit": 0,
+      "chrome_s": 15.438272626997787,
+      "cache_read": 29661,
+      "cache_write": 0,
+      "tool_calls": 8,
+      "failed_tools": 1,
+      "retries": 0,
+      "failed_commands": 1,
+      "candidate_lookups": 0,
+      "files": 2,
+      "lines": 13,
+      "warm_ms": 10180.5,
+      "accept_ms": 56475.8,
+      "failures": []
+    },
+    {
+      "slot": 7,
+      "task": "6a-b01-phaser",
+      "outcome": "accepted",
+      "tokens": 63971,
+      "wall_ms": 150065.7,
+      "exit": 0,
+      "chrome_s": 4.0886777699997765,
+      "cache_read": 44470,
+      "cache_write": 0,
+      "tool_calls": 13,
+      "failed_tools": 2,
+      "retries": 0,
+      "failed_commands": 2,
+      "candidate_lookups": 0,
+      "files": 2,
+      "lines": 120,
+      "warm_ms": 25987.6,
+      "accept_ms": 35299.0,
+      "failures": []
+    },
+    {
+      "slot": 8,
+      "task": "6a-b01-keel",
+      "outcome": "accepted",
+      "tokens": 166982,
+      "wall_ms": 190221.1,
+      "exit": 0,
+      "chrome_s": 179.15360048399452,
+      "cache_read": 140278,
+      "cache_write": 0,
+      "tool_calls": 21,
+      "failed_tools": 3,
+      "retries": 0,
+      "failed_commands": 2,
+      "candidate_lookups": 1,
+      "files": 4,
+      "lines": 113,
+      "warm_ms": 190373.3,
+      "accept_ms": 2054.5,
+      "failures": []
+    },
+    {
+      "slot": 9,
+      "task": "6a-b02-phaser",
+      "outcome": "accepted",
+      "tokens": 487558,
+      "wall_ms": 247586.9,
+      "exit": 0,
+      "cache_read": 444741,
+      "cache_write": 0,
+      "tool_calls": 33,
+      "failed_tools": 2,
+      "retries": 0,
+      "failed_commands": 2,
+      "candidate_lookups": 3,
+      "files": 3,
+      "lines": 77,
+      "warm_ms": 20382.0,
+      "accept_ms": 36028.6,
+      "failures": []
+    },
+    {
+      "slot": 10,
+      "task": "6a-b02-keel",
+      "outcome": "accepted",
+      "tokens": 294103,
+      "wall_ms": 162028.8,
+      "exit": 0,
+      "chrome_s": 176.31213372699858,
+      "cache_read": 256809,
+      "cache_write": 0,
+      "tool_calls": 29,
+      "failed_tools": 6,
+      "retries": 0,
+      "failed_commands": 6,
+      "candidate_lookups": 8,
+      "files": 2,
+      "lines": 86,
+      "warm_ms": 173066.2,
+      "accept_ms": 5772.3,
+      "failures": []
+    },
+    {
+      "slot": 11,
+      "task": "6a-b06-phaser",
+      "outcome": "accepted",
+      "tokens": 25905,
+      "wall_ms": 37227.9,
+      "exit": 0,
+      "chrome_s": 15.849091952004528,
+      "cache_read": 19761,
+      "cache_write": 0,
+      "tool_calls": 9,
+      "failed_tools": 1,
+      "retries": 0,
+      "failed_commands": 1,
+      "candidate_lookups": 0,
+      "files": 2,
+      "lines": 13,
+      "warm_ms": 9662.2,
+      "accept_ms": 70369.6,
+      "failures": []
+    },
+    {
+      "slot": 12,
+      "task": "6a-b06-keel",
+      "outcome": "accepted",
+      "tokens": 60017,
+      "wall_ms": 68259.1,
+      "exit": 0,
+      "chrome_s": 171.5001961529997,
+      "cache_read": 50784,
+      "cache_write": 0,
+      "tool_calls": 14,
+      "failed_tools": 4,
+      "retries": 0,
+      "failed_commands": 4,
+      "candidate_lookups": 0,
+      "files": 3,
+      "lines": 13,
+      "warm_ms": 178497.8,
+      "accept_ms": 1760.5,
+      "failures": []
+    },
+    {
+      "slot": 13,
+      "task": "6a-b01-keel",
+      "outcome": "accepted",
+      "tokens": 502113,
+      "wall_ms": 299770.5,
+      "exit": 0,
+      "chrome_s": 166.86888370100496,
+      "cache_read": 449899,
+      "cache_write": 0,
+      "tool_calls": 25,
+      "failed_tools": 6,
+      "retries": 1,
+      "failed_commands": 6,
+      "candidate_lookups": 1,
+      "files": 4,
+      "lines": 105,
+      "warm_ms": 183291.8,
+      "accept_ms": 1910.7,
+      "failures": []
+    },
+    {
+      "slot": 14,
+      "task": "6a-b01-phaser",
+      "outcome": "accepted",
+      "tokens": 57621,
+      "wall_ms": 116101.1,
+      "exit": 0,
+      "chrome_s": 15.740716092994262,
+      "cache_read": 43641,
+      "cache_write": 0,
+      "tool_calls": 13,
+      "failed_tools": 2,
+      "retries": 0,
+      "failed_commands": 2,
+      "candidate_lookups": 0,
+      "files": 2,
+      "lines": 90,
+      "warm_ms": 9668.8,
+      "accept_ms": 53390.0,
+      "failures": []
+    },
+    {
+      "slot": 15,
+      "task": "6a-b02-keel",
+      "outcome": "accepted",
+      "tokens": 403009,
+      "wall_ms": 151441.3,
+      "exit": 0,
+      "chrome_s": 176.20046292299958,
+      "cache_read": 360830,
+      "cache_write": 0,
+      "tool_calls": 24,
+      "failed_tools": 5,
+      "retries": 0,
+      "failed_commands": 4,
+      "candidate_lookups": 8,
+      "files": 2,
+      "lines": 76,
+      "warm_ms": 179100.2,
+      "accept_ms": 5724.2,
+      "failures": []
+    },
+    {
+      "slot": 16,
+      "task": "6a-b02-phaser",
+      "outcome": "accepted",
+      "tokens": 597169,
+      "wall_ms": 280744.8,
+      "exit": 0,
+      "cache_read": 553400,
+      "cache_write": 0,
+      "tool_calls": 43,
+      "failed_tools": 6,
+      "retries": 0,
+      "failed_commands": 4,
+      "candidate_lookups": 16,
+      "files": 2,
+      "lines": 82,
+      "warm_ms": 9730.0,
+      "accept_ms": 80847.9,
+      "failures": []
+    },
+    {
+      "slot": 17,
+      "task": "6a-b06-keel",
+      "outcome": "accepted",
+      "tokens": 66313,
+      "wall_ms": 75629.0,
+      "exit": 0,
+      "chrome_s": 174.96583355399343,
+      "cache_read": 56537,
+      "cache_write": 0,
+      "tool_calls": 17,
+      "failed_tools": 5,
+      "retries": 1,
+      "failed_commands": 5,
+      "candidate_lookups": 0,
+      "files": 3,
+      "lines": 11,
+      "warm_ms": 174323.4,
+      "accept_ms": 1762.9,
+      "failures": []
+    },
+    {
+      "slot": 18,
+      "task": "6a-b06-phaser",
+      "outcome": "accepted",
+      "tokens": 25102,
+      "wall_ms": 43005.1,
+      "exit": 0,
+      "chrome_s": 13.450601375996484,
+      "cache_read": 19145,
+      "cache_write": 0,
+      "tool_calls": 9,
+      "failed_tools": 1,
+      "retries": 0,
+      "failed_commands": 1,
+      "candidate_lookups": 0,
+      "files": 2,
+      "lines": 12,
+      "warm_ms": 9570.1,
+      "accept_ms": 36285.8,
+      "failures": []
+    }
+  ],
+  "groups": {
+    "6a-b01-keel": {
+      "accepted": 3,
+      "attempted": 3,
+      "timeouts": 0,
+      "tokens": {
+        "n": 3,
+        "median": 290070,
+        "per_verified": 319721.6666666667
+      },
+      "wall_ms": {
+        "n": 3,
+        "median": 274717.9,
+        "per_verified": 254903.16666666666
+      },
+      "tool_calls": {
+        "n": 3,
+        "median": 24,
+        "per_verified": 23.333333333333332
+      },
+      "cache_read": {
+        "n": 3,
+        "median": 256506
+      },
+      "cache_write": {
+        "n": 3,
+        "median": 0
+      },
+      "retries": {
+        "n": 3,
+        "median": 0
+      },
+      "failed_commands": {
+        "n": 3,
+        "median": 2
+      },
+      "candidate_lookups": {
+        "n": 3,
+        "median": 1
+      },
+      "warm_ms": {
+        "n": 3,
+        "median": 190373.3
+      },
+      "accept_ms": {
+        "n": 3,
+        "median": 1995.9
+      },
+      "files": {
+        "n": 3,
+        "median": 4
+      },
+      "lines": {
+        "n": 3,
+        "median": 113
+      }
+    },
+    "6a-b01-phaser": {
+      "accepted": 3,
+      "attempted": 3,
+      "timeouts": 0,
+      "tokens": {
+        "n": 3,
+        "median": 63971,
+        "per_verified": 99790.33333333333
+      },
+      "wall_ms": {
+        "n": 3,
+        "median": 150065.7,
+        "per_verified": 176367.83333333334
+      },
+      "tool_calls": {
+        "n": 3,
+        "median": 13,
+        "per_verified": 14.333333333333334
+      },
+      "cache_read": {
+        "n": 3,
+        "median": 44470
+      },
+      "cache_write": {
+        "n": 3,
+        "median": 0
+      },
+      "retries": {
+        "n": 3,
+        "median": 0
+      },
+      "failed_commands": {
+        "n": 3,
+        "median": 2
+      },
+      "candidate_lookups": {
+        "n": 3,
+        "median": 0
+      },
+      "warm_ms": {
+        "n": 3,
+        "median": 10972.1
+      },
+      "accept_ms": {
+        "n": 3,
+        "median": 37496.0
+      },
+      "files": {
+        "n": 3,
+        "median": 2
+      },
+      "lines": {
+        "n": 3,
+        "median": 116
+      }
+    },
+    "6a-b02-keel": {
+      "accepted": 3,
+      "attempted": 3,
+      "timeouts": 0,
+      "tokens": {
+        "n": 3,
+        "median": 347779,
+        "per_verified": 348297.0
+      },
+      "wall_ms": {
+        "n": 3,
+        "median": 162028.8,
+        "per_verified": 173203.76666666666
+      },
+      "tool_calls": {
+        "n": 3,
+        "median": 29,
+        "per_verified": 31.0
+      },
+      "cache_read": {
+        "n": 3,
+        "median": 313533
+      },
+      "cache_write": {
+        "n": 3,
+        "median": 0
+      },
+      "retries": {
+        "n": 3,
+        "median": 0
+      },
+      "failed_commands": {
+        "n": 3,
+        "median": 5
+      },
+      "candidate_lookups": {
+        "n": 3,
+        "median": 8
+      },
+      "warm_ms": {
+        "n": 3,
+        "median": 174881.7
+      },
+      "accept_ms": {
+        "n": 3,
+        "median": 5772.3
+      },
+      "files": {
+        "n": 3,
+        "median": 2
+      },
+      "lines": {
+        "n": 3,
+        "median": 80
+      }
+    },
+    "6a-b02-phaser": {
+      "accepted": 3,
+      "attempted": 3,
+      "timeouts": 0,
+      "tokens": {
+        "n": 3,
+        "median": 597169,
+        "per_verified": 619099.3333333334
+      },
+      "wall_ms": {
+        "n": 3,
+        "median": 270380.8,
+        "per_verified": 266237.5
+      },
+      "tool_calls": {
+        "n": 3,
+        "median": 41,
+        "per_verified": 39.0
+      },
+      "cache_read": {
+        "n": 3,
+        "median": 553400
+      },
+      "cache_write": {
+        "n": 3,
+        "median": 0
+      },
+      "retries": {
+        "n": 3,
+        "median": 0
+      },
+      "failed_commands": {
+        "n": 3,
+        "median": 3
+      },
+      "candidate_lookups": {
+        "n": 3,
+        "median": 16
+      },
+      "warm_ms": {
+        "n": 3,
+        "median": 10757.5
+      },
+      "accept_ms": {
+        "n": 3,
+        "median": 41464.5
+      },
+      "files": {
+        "n": 3,
+        "median": 2
+      },
+      "lines": {
+        "n": 3,
+        "median": 82
+      }
+    },
+    "6a-b06-keel": {
+      "accepted": 2,
+      "attempted": 3,
+      "timeouts": 0,
+      "tokens": {
+        "n": 2,
+        "median": 63165.0,
+        "per_verified": null
+      },
+      "wall_ms": {
+        "n": 3,
+        "median": 68259.1,
+        "per_verified": 72591.90000000001
+      },
+      "tool_calls": {
+        "n": 3,
+        "median": 14,
+        "per_verified": 15.5
+      },
+      "cache_read": {
+        "n": 2,
+        "median": 53660.5
+      },
+      "cache_write": {
+        "n": 2,
+        "median": 0.0
+      },
+      "retries": {
+        "n": 3,
+        "median": 0
+      },
+      "failed_commands": {
+        "n": 3,
+        "median": 4
+      },
+      "candidate_lookups": {
+        "n": 3,
+        "median": 0
+      },
+      "warm_ms": {
+        "n": 3,
+        "median": 178497.8
+      },
+      "accept_ms": {
+        "n": 3,
+        "median": 1760.5
+      },
+      "files": {
+        "n": 3,
+        "median": 3
+      },
+      "lines": {
+        "n": 3,
+        "median": 11
+      }
+    },
+    "6a-b06-phaser": {
+      "accepted": 3,
+      "attempted": 3,
+      "timeouts": 0,
+      "tokens": {
+        "n": 3,
+        "median": 25905,
+        "per_verified": 28880.333333333332
+      },
+      "wall_ms": {
+        "n": 3,
+        "median": 43005.1,
+        "per_verified": 44385.13333333333
+      },
+      "tool_calls": {
+        "n": 3,
+        "median": 9,
+        "per_verified": 8.666666666666666
+      },
+      "cache_read": {
+        "n": 3,
+        "median": 19761
+      },
+      "cache_write": {
+        "n": 3,
+        "median": 0
+      },
+      "retries": {
+        "n": 3,
+        "median": 0
+      },
+      "failed_commands": {
+        "n": 3,
+        "median": 1
+      },
+      "candidate_lookups": {
+        "n": 3,
+        "median": 0
+      },
+      "warm_ms": {
+        "n": 3,
+        "median": 9662.2
+      },
+      "accept_ms": {
+        "n": 3,
+        "median": 56475.8
+      },
+      "files": {
+        "n": 3,
+        "median": 2
+      },
+      "lines": {
+        "n": 3,
+        "median": 13
+      }
+    }
+  },
+  "illustrative_6b_only": {
+    "attempts": 132,
+    "unsampled": [
+      "Defold",
+      "Godot"
+    ],
+    "agent_hours_limit": 66.0,
+    "hard_token_limit": null,
+    "soft_stop_sum": 132000000,
+    "tokens": {
+      "n": 17,
+      "min_median_max_times_132": [
+        3313464,
+        23466828,
+        101979372
+      ]
+    },
+    "wall_ms": {
+      "n": 18,
+      "min_median_max_times_132": [
+        171032.4,
+        20689026.599999998,
+        39569706.0
+      ]
+    }
+  }
+}

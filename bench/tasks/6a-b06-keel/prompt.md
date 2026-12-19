@@ -1,0 +1,1 @@
+Fix the coin pickup regression. The player should score only when the two squares overlap, not when their edges just touch. Hold Up for 5 steps, release it, then hold Right for 80 steps (60 steps per second). The score should still be zero. Keep movement, scoring and coin placement otherwise unchanged.
