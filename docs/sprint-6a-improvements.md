@@ -1,0 +1,53 @@
+# After 6A v3 — Scenario authoring, API discovery and build time
+
+**Status: planned, not implemented.** [Pilot findings](../bench/pilot/results-v3/RESULTS.md) · [Phase 6](roadmap.md#phase-6--comparative-benchmarks) · [6B](sprint-6b.md)
+
+Goal: help a fresh agent write and verify a change without guessing state or searching the entire engine. Items 1–4 improve the game developer experience. Item 5 is a separate benchmark infrastructure experiment. Neither replaces independent proxy usage verification or authorizes a paid campaign.
+
+## 1. P0 — Observe state at an exact tick
+
+Evidence: six of eight Keel retries involved scenario authoring (slots 05, 08, 13, 17). In 08, the agent eventually dropped its own game-over assertion.
+
+- [ ] Start with `--fields`, `keel inspect`, `keel docs scenario` and E303/E402. Document which can show final state and which can show intermediate state. Do not require editing the original scenario to query it.
+- [ ] Prototype a bounded, headless query for selected fields at one or more ticks. Use the same inputs, seed, settings and fixed-step execution as normal scenario playback. Return ordered JSON with tick, field and observed value. Preserve assertion failures and exit codes; never rewrite expectations to match observations.
+- [ ] Explain the boundary with a worked example: `ticks N` permits input at 0 through N−1; state can be inspected at 0 through N. When input at N is rejected, suggest increasing the run length if that input is intentional.
+- [ ] **Accept when:** tests compare tick 0, a transition, N−1 and N with `Session` state, cover invalid fields and out-of-range input, and prove a failed assertion remains a failure. A new fixture must retain a late-state check, not just the first transition.
+
+## 2. P0 — Make the project map visible
+
+Evidence: four sessions looked for `keel.toml` despite the existing `keel context` command.
+
+- [ ] Inspect `crates/keel-cli/src/context.rs` and the generated template. Surface `keel context` in the shortest useful place. Identify `Cargo.toml`, `keel.verify`, simulation, view and scenario files by role. Avoid duplicating a full file list in every prompt.
+- [ ] Derive paths from the project, not one benchmark layout. Distinguish the generated game from the engine dependency. Do not add a dummy configuration file.
+- [ ] **Accept when:** a generated project and a renamed fixture both resolve real files and verification commands, including from a nested directory or with a clear root diagnostic. Run `./dev verify new-project`. Record initial context size and failed discovery calls in the follow-up.
+
+## 3. P1 — Keep API lookups focused
+
+Evidence: slots 10 and 15 read broad API material. More cache reads are a symptom, not proof that docs caused the gap.
+
+- [ ] Measure the current `keel docs animation --example`, `sheet`, `clip`, `sprite` and `flip_x` responses before changing `docs/api.md` or `crates/keel-cli/src/docs.rs`. Reuse existing topic search and aliases.
+- [ ] Split unrelated material only where needed. Return the relevant signature, a minimal tested example and a pointer to related topics. Keep the full reference available on demand.
+- [ ] **Accept when:** offline lookup tests cover aliases, unknown topics and example compilation. Compare response sizes on identical queries and report both improvements and regressions. No full-reference dump for a single operation.
+
+## 4. P1 — Provide an executable simulation-to-view animation example
+
+Evidence: B02 had one private-field error and one numeric type mismatch plus an unused import.
+
+- [ ] Link one small example from the animation topic. Show a simulation updating direction and clip start on a transition, a typed movement comparison, and the view reading an accessor or `pub(crate)` field. Keep gameplay in `Simulation`; rendering must not advance animation state.
+- [ ] **Accept when:** the example compiles natively and on wasm32. A `Session` test covers idle, direction change, stop and restart. Check representative frames offscreen with pixel tolerance, including repeated draws at the same tick. Follow the repository's render and browser checks for visual changes.
+
+## 5. Separate experiment — Reuse dependency builds without sharing sessions
+
+Evidence: Keel spent 1,578 s warming up and 1,585 s in extra Chrome checks. Neither number is pure compilation time. This experiment targets elapsed time, not model cache tokens.
+
+- [ ] First measure native compilation, wasm compilation, browser execution and acceptance separately. Keep mixed or overlapping time explicit. Use reference patches without model calls.
+- [ ] Compare fresh targets against a trusted, dependency-only seed copied into private per-run targets. Key by dependency inputs, lockfile, compiler, target, profile, features and flags. No shared writable target, game code, incremental game state, agent logs, hidden tests or prior outputs. Do not promote agent-produced artifacts into the seed.
+- [ ] Alternate cold/warm order for at least three paired repetitions per target. Keep hardware, limits and download caches fixed. Report seed creation time, disk use, warm-up, agent-visible build latency and end-to-end medians and ranges separately.
+- [ ] **Adopt only if:** changed dependencies invalidate the seed, a sentinel from one workspace is inaccessible in the next, all positive and negative controls agree, captures match within tolerance and net time improves after seed preparation. Otherwise retain fresh targets. Recalibrate every affected engine before scoring.
+
+## Validation and handoff
+
+1. Keep the v3 archive immutable. Use the pilot cases for regression checks, never as the only evidence of improvement. Do not add task-specific hints to prompts, templates or API docs.
+2. Land and test 1–2 before 3–4. Keep the build experiment off during developer-experience comparisons. Run `cargo fmt --all` and `./dev verify` for each change.
+3. Before a paid comparison, freeze baseline and candidate versions, previously unseen tasks, hidden checks, balanced order, model route, budget and repetition count. Use fresh sessions. Compare acceptance and retained test coverage first, then retries, discovery failures, model requests, input/output, cache reads and time per task. Report regressions and missing data; do not infer price from total tokens.
+4. Publish the comparison and cache decision separately. Keep provider accounting and 6B budget approval as explicit decisions. No automatic 6B launch.

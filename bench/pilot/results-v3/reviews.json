@@ -1,0 +1,37 @@
+{
+  "04-6a-b02-phaser": {
+    "8": "other",
+    "10": "other",
+    "15": "retry"
+  },
+  "05-6a-b06-keel": {
+    "1": "other",
+    "3": "other",
+    "10": "retry"
+  },
+  "08-6a-b01-keel": {
+    "13": "retry",
+    "15": "retry",
+    "17": "retry",
+    "18": "reproduction"
+  },
+  "10-6a-b02-keel": {
+    "8": "other",
+    "14": "retry"
+  },
+  "12-6a-b06-keel": {
+    "3": "other"
+  },
+  "13-6a-b01-keel": {
+    "5": "other",
+    "13": "retry"
+  },
+  "15-6a-b02-keel": {
+    "8": "other",
+    "13": "retry"
+  },
+  "17-6a-b06-keel": {
+    "1": "other",
+    "9": "retry"
+  }
+}

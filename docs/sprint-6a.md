@@ -2,13 +2,13 @@
 
 [Phase 6 roadmap](roadmap.md#phase-6--comparative-benchmarks) · Next: [6B — four-engine comparison](sprint-6b.md)
 
-**v2 complete; v3 required before 6B.** [Results and failure review](../bench/pilot/RESULTS.md) · [Protocol](../bench/pilot/README.md) · [18 scheduled outcomes](../bench/pilot/results/report-18.json). The only missing acceptance was an OAuth refresh failure. No retry.
+**v2 and v3 completed.** [Reviewed v3 results](../bench/pilot/results-v3/RESULTS.md) · [Improvement roadmap](sprint-6a-improvements.md). The following links describe v2: [Results and failure review](../bench/pilot/RESULTS.md) · [Protocol](../bench/pilot/README.md) · [18 scheduled outcomes](../bench/pilot/results/report-18.json). The only missing acceptance was an OAuth refresh failure. No retry.
 
 **Question:** Can we measure the same verified change in two engines without giving either agent the answer? This is a pilot, not a ranking. Do not tune Keel during the baseline.
 
 ## v3 — Required replication
 
-**Status: preparation only.** Run B01, B02 and B06 on Keel and Phaser, three fresh sessions per pair (18 new slots). Never reuse v2 slots, overwrite `scored-v2`, or pool providers. Use the [v3 calibration and launch protocol](../bench/pilot/README.md); the old `--run` command is disabled.
+**Original protocol, retained for audit.** Run B01, B02 and B06 on Keel and Phaser, three fresh sessions per pair (18 new slots). Never reuse v2 slots, overwrite `scored-v2`, or pool providers. Use the [v3 calibration and launch protocol](../bench/pilot/README.md); the old `--run` command is disabled.
 
 Before scoring:
 
@@ -19,7 +19,7 @@ Before scoring:
 
 Release gate: reconcile all 18 slots with trace, outcome, usage and applicable acceptance evidence. Require zero unresolved infrastructure or measurement failures, not 18 accepted solutions. Keep genuine rejections and budget stops. No selective retries: preserve invalid campaigns and start a separately approved campaign after protocol changes. Publish per-pair results, anomalies and evidence hashes before considering 6B's separate budget.
 
-### v3 budget and reporting policy — approval pending
+### v3 budget and reporting policy — approved for this run only
 
 - Scope: one 18-slot campaign, no replacements, no 6B authorization. From [v2](../bench/pilot/RESULTS.md), 4,373,696 measured tokens / 17 × 18 suggests **4.63M tokens** including cache reads. Scaling v2 serial stage times (13.57 h × 18 / 132) suggests **1 h 51 min**, excluding calibration, pauses and orchestration. Different routing and only three repetitions per pair make these planning estimates, not guarantees. Do not infer a monetary cost from token counts or zero-valued Pi cost fields.
 - Proposed enforcement: **1,800 agent seconds and a 1M observed-token soft stop per slot**. Across 18 slots this schedules 9 agent hours plus setup and checks. The sum of thresholds (18M) is not an aggregate limiter. In-flight usage can exceed it. Require explicit acceptance of overshoot before scoring. If a hard spending cap is required, block launch until an independently enforced provider limit is verified. Neither committing the protocol nor running calibration authorizes spending.

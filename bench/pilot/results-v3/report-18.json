@@ -1,0 +1,1336 @@
+{
+  "rows": [
+    {
+      "slot": 1,
+      "task": "6a-b01-keel",
+      "outcome": "accepted",
+      "tokens": 67657,
+      "wall_ms": 97133.9,
+      "exit": 0,
+      "model_ms": 85837,
+      "build_ms": 0,
+      "verification_ms": 0,
+      "mixed_ms": 2906,
+      "other_ms": 7804,
+      "busy_ms": 96507,
+      "overlap_ms": 40,
+      "unfinished_tools": 0,
+      "review_calls": [],
+      "chrome_s": 167.24048472600407,
+      "chrome_exit": 0,
+      "review_pending": false,
+      "cache_read": 54227,
+      "cache_write": 0,
+      "tool_calls": 14,
+      "failed_tools": 0,
+      "retries": 0,
+      "failed_commands": 0,
+      "candidate_lookups": 1,
+      "files": 2,
+      "lines": 72,
+      "warm_ms": 168627.8,
+      "accept_ms": 1794.5,
+      "failures": []
+    },
+    {
+      "slot": 2,
+      "task": "6a-b01-phaser",
+      "outcome": "accepted",
+      "tokens": 48676,
+      "wall_ms": 88469.8,
+      "exit": 0,
+      "model_ms": 67867,
+      "build_ms": 0,
+      "verification_ms": 20012,
+      "mixed_ms": 12,
+      "other_ms": 42,
+      "busy_ms": 87906,
+      "overlap_ms": 27,
+      "unfinished_tools": 0,
+      "review_calls": [],
+      "chrome_s": 3.500572442993871,
+      "chrome_exit": 0,
+      "review_pending": false,
+      "cache_read": 37576,
+      "cache_write": 0,
+      "tool_calls": 11,
+      "failed_tools": 0,
+      "retries": 0,
+      "failed_commands": 0,
+      "candidate_lookups": 0,
+      "files": 2,
+      "lines": 81,
+      "warm_ms": 9645.5,
+      "accept_ms": 32420.6,
+      "failures": []
+    },
+    {
+      "slot": 3,
+      "task": "6a-b02-keel",
+      "outcome": "accepted",
+      "tokens": 106209,
+      "wall_ms": 79316.5,
+      "exit": 0,
+      "model_ms": 74164,
+      "build_ms": 0,
+      "verification_ms": 0,
+      "mixed_ms": 4568,
+      "other_ms": 57,
+      "busy_ms": 78746,
+      "overlap_ms": 43,
+      "unfinished_tools": 0,
+      "review_calls": [],
+      "chrome_s": 180.9721640219941,
+      "chrome_exit": 0,
+      "review_pending": false,
+      "cache_read": 91885,
+      "cache_write": 0,
+      "tool_calls": 16,
+      "failed_tools": 0,
+      "retries": 0,
+      "failed_commands": 0,
+      "candidate_lookups": 0,
+      "files": 2,
+      "lines": 78,
+      "warm_ms": 173623.0,
+      "accept_ms": 5801.0,
+      "failures": []
+    },
+    {
+      "slot": 4,
+      "task": "6a-b02-phaser",
+      "outcome": "accepted",
+      "tokens": 92878,
+      "wall_ms": 111752.7,
+      "exit": 0,
+      "model_ms": 92112,
+      "build_ms": 0,
+      "verification_ms": 19017,
+      "mixed_ms": 7,
+      "other_ms": 131,
+      "busy_ms": 111176,
+      "overlap_ms": 91,
+      "unfinished_tools": 0,
+      "review_calls": [
+        8,
+        10,
+        15
+      ],
+      "review_pending": false,
+      "cache_read": 79064,
+      "cache_write": 0,
+      "tool_calls": 17,
+      "failed_tools": 3,
+      "retries": 1,
+      "failed_commands": 2,
+      "candidate_lookups": 0,
+      "files": 2,
+      "lines": 71,
+      "warm_ms": 9303.8,
+      "accept_ms": 35682.3,
+      "failures": []
+    },
+    {
+      "slot": 5,
+      "task": "6a-b06-keel",
+      "outcome": "accepted",
+      "tokens": 56660,
+      "wall_ms": 47839.1,
+      "exit": 0,
+      "model_ms": 43761,
+      "build_ms": 0,
+      "verification_ms": 0,
+      "mixed_ms": 3522,
+      "other_ms": 38,
+      "busy_ms": 47274,
+      "overlap_ms": 47,
+      "unfinished_tools": 0,
+      "review_calls": [
+        1,
+        3,
+        10
+      ],
+      "chrome_s": 180.13683184199908,
+      "chrome_exit": 0,
+      "review_pending": false,
+      "cache_read": 47936,
+      "cache_write": 0,
+      "tool_calls": 12,
+      "failed_tools": 3,
+      "retries": 1,
+      "failed_commands": 3,
+      "candidate_lookups": 0,
+      "files": 3,
+      "lines": 12,
+      "warm_ms": 173068.8,
+      "accept_ms": 1957.0,
+      "failures": []
+    },
+    {
+      "slot": 6,
+      "task": "6a-b06-phaser",
+      "outcome": "accepted",
+      "tokens": 25715,
+      "wall_ms": 36663.4,
+      "exit": 0,
+      "model_ms": 27130,
+      "build_ms": 0,
+      "verification_ms": 8906,
+      "mixed_ms": 17,
+      "other_ms": 43,
+      "busy_ms": 36070,
+      "overlap_ms": 26,
+      "unfinished_tools": 0,
+      "review_calls": [],
+      "chrome_s": 3.616778023002553,
+      "chrome_exit": 0,
+      "review_pending": false,
+      "cache_read": 20138,
+      "cache_write": 0,
+      "tool_calls": 9,
+      "failed_tools": 0,
+      "retries": 0,
+      "failed_commands": 0,
+      "candidate_lookups": 0,
+      "files": 2,
+      "lines": 12,
+      "warm_ms": 28721.4,
+      "accept_ms": 25488.2,
+      "failures": []
+    },
+    {
+      "slot": 7,
+      "task": "6a-b01-phaser",
+      "outcome": "accepted",
+      "tokens": 39780,
+      "wall_ms": 93440.9,
+      "exit": 0,
+      "model_ms": 75610,
+      "build_ms": 0,
+      "verification_ms": 17230,
+      "mixed_ms": 0,
+      "other_ms": 69,
+      "busy_ms": 92867,
+      "overlap_ms": 42,
+      "unfinished_tools": 0,
+      "review_calls": [],
+      "chrome_s": 14.88539007298823,
+      "chrome_exit": 0,
+      "review_pending": false,
+      "cache_read": 28672,
+      "cache_write": 0,
+      "tool_calls": 9,
+      "failed_tools": 0,
+      "retries": 0,
+      "failed_commands": 0,
+      "candidate_lookups": 0,
+      "files": 2,
+      "lines": 81,
+      "warm_ms": 9427.5,
+      "accept_ms": 59759.4,
+      "failures": []
+    },
+    {
+      "slot": 8,
+      "task": "6a-b01-keel",
+      "outcome": "accepted",
+      "tokens": 143803,
+      "wall_ms": 162852.4,
+      "exit": 0,
+      "model_ms": 158113,
+      "build_ms": 0,
+      "verification_ms": 474,
+      "mixed_ms": 3510,
+      "other_ms": 189,
+      "busy_ms": 162265,
+      "overlap_ms": 21,
+      "unfinished_tools": 0,
+      "review_calls": [
+        13,
+        15,
+        17,
+        18
+      ],
+      "chrome_s": 192.20451258000685,
+      "chrome_exit": 0,
+      "review_pending": false,
+      "cache_read": 126537,
+      "cache_write": 0,
+      "tool_calls": 20,
+      "failed_tools": 4,
+      "retries": 3,
+      "failed_commands": 4,
+      "candidate_lookups": 0,
+      "files": 4,
+      "lines": 71,
+      "warm_ms": 167192.0,
+      "accept_ms": 1895.7,
+      "failures": []
+    },
+    {
+      "slot": 9,
+      "task": "6a-b02-phaser",
+      "outcome": "accepted",
+      "tokens": 44143,
+      "wall_ms": 72901.8,
+      "exit": 0,
+      "model_ms": 54563,
+      "build_ms": 0,
+      "verification_ms": 9443,
+      "mixed_ms": 8292,
+      "other_ms": 90,
+      "busy_ms": 72324,
+      "overlap_ms": 64,
+      "unfinished_tools": 0,
+      "review_calls": [],
+      "review_pending": false,
+      "cache_read": 32570,
+      "cache_write": 0,
+      "tool_calls": 13,
+      "failed_tools": 0,
+      "retries": 0,
+      "failed_commands": 0,
+      "candidate_lookups": 0,
+      "files": 2,
+      "lines": 73,
+      "warm_ms": 9394.7,
+      "accept_ms": 36124.8,
+      "failures": []
+    },
+    {
+      "slot": 10,
+      "task": "6a-b02-keel",
+      "outcome": "accepted",
+      "tokens": 193379,
+      "wall_ms": 66666.0,
+      "exit": 0,
+      "model_ms": 62268,
+      "build_ms": 0,
+      "verification_ms": 0,
+      "mixed_ms": 3816,
+      "other_ms": 61,
+      "busy_ms": 66095,
+      "overlap_ms": 50,
+      "unfinished_tools": 0,
+      "review_calls": [
+        8,
+        14
+      ],
+      "chrome_s": 175.16999061500246,
+      "chrome_exit": 0,
+      "review_pending": false,
+      "cache_read": 171553,
+      "cache_write": 0,
+      "tool_calls": 16,
+      "failed_tools": 2,
+      "retries": 1,
+      "failed_commands": 1,
+      "candidate_lookups": 3,
+      "files": 2,
+      "lines": 47,
+      "warm_ms": 180262.2,
+      "accept_ms": 5825.5,
+      "failures": []
+    },
+    {
+      "slot": 11,
+      "task": "6a-b06-phaser",
+      "outcome": "accepted",
+      "tokens": 22804,
+      "wall_ms": 46664.7,
+      "exit": 0,
+      "model_ms": 29397,
+      "build_ms": 0,
+      "verification_ms": 16702,
+      "mixed_ms": 10,
+      "other_ms": 19,
+      "busy_ms": 46121,
+      "overlap_ms": 7,
+      "unfinished_tools": 0,
+      "review_calls": [],
+      "chrome_s": 5.142083411003114,
+      "chrome_exit": 0,
+      "review_pending": false,
+      "cache_read": 17185,
+      "cache_write": 0,
+      "tool_calls": 7,
+      "failed_tools": 0,
+      "retries": 0,
+      "failed_commands": 0,
+      "candidate_lookups": 0,
+      "files": 2,
+      "lines": 12,
+      "warm_ms": 9261.2,
+      "accept_ms": 47178.6,
+      "failures": []
+    },
+    {
+      "slot": 12,
+      "task": "6a-b06-keel",
+      "outcome": "accepted",
+      "tokens": 36655,
+      "wall_ms": 42840.5,
+      "exit": 0,
+      "model_ms": 38975,
+      "build_ms": 0,
+      "verification_ms": 0,
+      "mixed_ms": 1916,
+      "other_ms": 959,
+      "busy_ms": 41810,
+      "overlap_ms": 40,
+      "unfinished_tools": 0,
+      "review_calls": [
+        3
+      ],
+      "chrome_s": 176.89327829699323,
+      "chrome_exit": 0,
+      "review_pending": false,
+      "cache_read": 30237,
+      "cache_write": 0,
+      "tool_calls": 12,
+      "failed_tools": 1,
+      "retries": 0,
+      "failed_commands": 1,
+      "candidate_lookups": 0,
+      "files": 3,
+      "lines": 12,
+      "warm_ms": 176171.5,
+      "accept_ms": 1785.3,
+      "failures": []
+    },
+    {
+      "slot": 13,
+      "task": "6a-b01-keel",
+      "outcome": "accepted",
+      "tokens": 84607,
+      "wall_ms": 81726.7,
+      "exit": 0,
+      "model_ms": 77709,
+      "build_ms": 0,
+      "verification_ms": 721,
+      "mixed_ms": 2711,
+      "other_ms": 74,
+      "busy_ms": 81162,
+      "overlap_ms": 53,
+      "unfinished_tools": 0,
+      "review_calls": [
+        5,
+        13
+      ],
+      "chrome_s": 165.08041388299898,
+      "chrome_exit": 0,
+      "review_pending": false,
+      "cache_read": 70907,
+      "cache_write": 0,
+      "tool_calls": 16,
+      "failed_tools": 2,
+      "retries": 1,
+      "failed_commands": 1,
+      "candidate_lookups": 0,
+      "files": 4,
+      "lines": 82,
+      "warm_ms": 182842.8,
+      "accept_ms": 1895.2,
+      "failures": []
+    },
+    {
+      "slot": 14,
+      "task": "6a-b01-phaser",
+      "outcome": "accepted",
+      "tokens": 33453,
+      "wall_ms": 77525.7,
+      "exit": 0,
+      "model_ms": 59619,
+      "build_ms": 0,
+      "verification_ms": 17111,
+      "mixed_ms": 0,
+      "other_ms": 78,
+      "busy_ms": 76773,
+      "overlap_ms": 35,
+      "unfinished_tools": 0,
+      "review_calls": [],
+      "chrome_s": 3.4779480100114597,
+      "chrome_exit": 0,
+      "review_pending": false,
+      "cache_read": 23287,
+      "cache_write": 0,
+      "tool_calls": 10,
+      "failed_tools": 0,
+      "retries": 0,
+      "failed_commands": 0,
+      "candidate_lookups": 0,
+      "files": 2,
+      "lines": 73,
+      "warm_ms": 9438.8,
+      "accept_ms": 44624.3,
+      "failures": []
+    },
+    {
+      "slot": 15,
+      "task": "6a-b02-keel",
+      "outcome": "accepted",
+      "tokens": 160889,
+      "wall_ms": 86021.6,
+      "exit": 0,
+      "model_ms": 75539,
+      "build_ms": 0,
+      "verification_ms": 0,
+      "mixed_ms": 7894,
+      "other_ms": 403,
+      "busy_ms": 83779,
+      "overlap_ms": 57,
+      "unfinished_tools": 0,
+      "review_calls": [
+        8,
+        13
+      ],
+      "chrome_s": 174.10287415199855,
+      "chrome_exit": 0,
+      "review_pending": false,
+      "cache_read": 144929,
+      "cache_write": 0,
+      "tool_calls": 19,
+      "failed_tools": 2,
+      "retries": 1,
+      "failed_commands": 1,
+      "candidate_lookups": 1,
+      "files": 2,
+      "lines": 75,
+      "warm_ms": 180847.3,
+      "accept_ms": 5677.8,
+      "failures": []
+    },
+    {
+      "slot": 16,
+      "task": "6a-b02-phaser",
+      "outcome": "accepted",
+      "tokens": 137317,
+      "wall_ms": 106289.5,
+      "exit": 0,
+      "model_ms": 83487,
+      "build_ms": 0,
+      "verification_ms": 21753,
+      "mixed_ms": 62,
+      "other_ms": 477,
+      "busy_ms": 105705,
+      "overlap_ms": 74,
+      "unfinished_tools": 0,
+      "review_calls": [],
+      "review_pending": false,
+      "cache_read": 120858,
+      "cache_write": 0,
+      "tool_calls": 19,
+      "failed_tools": 0,
+      "retries": 0,
+      "failed_commands": 0,
+      "candidate_lookups": 5,
+      "files": 2,
+      "lines": 44,
+      "warm_ms": 9182.6,
+      "accept_ms": 35595.3,
+      "failures": []
+    },
+    {
+      "slot": 17,
+      "task": "6a-b06-keel",
+      "outcome": "accepted",
+      "tokens": 49956,
+      "wall_ms": 76006.1,
+      "exit": 0,
+      "model_ms": 68246,
+      "build_ms": 0,
+      "verification_ms": 0,
+      "mixed_ms": 2880,
+      "other_ms": 3299,
+      "busy_ms": 74295,
+      "overlap_ms": 130,
+      "unfinished_tools": 0,
+      "review_calls": [
+        1,
+        9
+      ],
+      "chrome_s": 173.06720601799316,
+      "chrome_exit": 0,
+      "review_pending": false,
+      "cache_read": 42812,
+      "cache_write": 0,
+      "tool_calls": 12,
+      "failed_tools": 2,
+      "retries": 1,
+      "failed_commands": 2,
+      "candidate_lookups": 0,
+      "files": 3,
+      "lines": 13,
+      "warm_ms": 175015.6,
+      "accept_ms": 1893.8,
+      "failures": []
+    },
+    {
+      "slot": 18,
+      "task": "6a-b06-phaser",
+      "outcome": "accepted",
+      "tokens": 21613,
+      "wall_ms": 40990.4,
+      "exit": 0,
+      "model_ms": 29411,
+      "build_ms": 0,
+      "verification_ms": 10990,
+      "mixed_ms": 9,
+      "other_ms": 27,
+      "busy_ms": 40424,
+      "overlap_ms": 13,
+      "unfinished_tools": 0,
+      "review_calls": [],
+      "chrome_s": 3.4609976560022915,
+      "chrome_exit": 0,
+      "review_pending": false,
+      "cache_read": 16335,
+      "cache_write": 0,
+      "tool_calls": 7,
+      "failed_tools": 0,
+      "retries": 0,
+      "failed_commands": 0,
+      "candidate_lookups": 0,
+      "files": 2,
+      "lines": 12,
+      "warm_ms": 9322.5,
+      "accept_ms": 24649.5,
+      "failures": []
+    }
+  ],
+  "groups": {
+    "6a-b01-keel": {
+      "accepted": 3,
+      "attempted": 3,
+      "timeouts": 0,
+      "tokens": {
+        "n": 3,
+        "median": 84607,
+        "min": 67657,
+        "max": 143803,
+        "per_verified": 98689.0
+      },
+      "wall_ms": {
+        "n": 3,
+        "median": 97133.9,
+        "min": 81726.7,
+        "max": 162852.4,
+        "per_verified": 113904.33333333333
+      },
+      "tool_calls": {
+        "n": 3,
+        "median": 16,
+        "min": 14,
+        "max": 20,
+        "per_verified": 16.666666666666668
+      },
+      "cache_read": {
+        "n": 3,
+        "median": 70907,
+        "min": 54227,
+        "max": 126537
+      },
+      "cache_write": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "retries": {
+        "n": 3,
+        "median": 1,
+        "min": 0,
+        "max": 3
+      },
+      "failed_commands": {
+        "n": 3,
+        "median": 1,
+        "min": 0,
+        "max": 4
+      },
+      "candidate_lookups": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 1
+      },
+      "warm_ms": {
+        "n": 3,
+        "median": 168627.8,
+        "min": 167192.0,
+        "max": 182842.8
+      },
+      "accept_ms": {
+        "n": 3,
+        "median": 1895.2,
+        "min": 1794.5,
+        "max": 1895.7
+      },
+      "files": {
+        "n": 3,
+        "median": 4,
+        "min": 2,
+        "max": 4
+      },
+      "lines": {
+        "n": 3,
+        "median": 72,
+        "min": 71,
+        "max": 82
+      },
+      "model_ms": {
+        "n": 3,
+        "median": 85837,
+        "min": 77709,
+        "max": 158113
+      },
+      "build_ms": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "verification_ms": {
+        "n": 3,
+        "median": 474,
+        "min": 0,
+        "max": 721
+      },
+      "mixed_ms": {
+        "n": 3,
+        "median": 2906,
+        "min": 2711,
+        "max": 3510
+      },
+      "other_ms": {
+        "n": 3,
+        "median": 189,
+        "min": 74,
+        "max": 7804
+      },
+      "busy_ms": {
+        "n": 3,
+        "median": 96507,
+        "min": 81162,
+        "max": 162265
+      },
+      "overlap_ms": {
+        "n": 3,
+        "median": 40,
+        "min": 21,
+        "max": 53
+      }
+    },
+    "6a-b01-phaser": {
+      "accepted": 3,
+      "attempted": 3,
+      "timeouts": 0,
+      "tokens": {
+        "n": 3,
+        "median": 39780,
+        "min": 33453,
+        "max": 48676,
+        "per_verified": 40636.333333333336
+      },
+      "wall_ms": {
+        "n": 3,
+        "median": 88469.8,
+        "min": 77525.7,
+        "max": 93440.9,
+        "per_verified": 86478.8
+      },
+      "tool_calls": {
+        "n": 3,
+        "median": 10,
+        "min": 9,
+        "max": 11,
+        "per_verified": 10.0
+      },
+      "cache_read": {
+        "n": 3,
+        "median": 28672,
+        "min": 23287,
+        "max": 37576
+      },
+      "cache_write": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "retries": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "failed_commands": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "candidate_lookups": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "warm_ms": {
+        "n": 3,
+        "median": 9438.8,
+        "min": 9427.5,
+        "max": 9645.5
+      },
+      "accept_ms": {
+        "n": 3,
+        "median": 44624.3,
+        "min": 32420.6,
+        "max": 59759.4
+      },
+      "files": {
+        "n": 3,
+        "median": 2,
+        "min": 2,
+        "max": 2
+      },
+      "lines": {
+        "n": 3,
+        "median": 81,
+        "min": 73,
+        "max": 81
+      },
+      "model_ms": {
+        "n": 3,
+        "median": 67867,
+        "min": 59619,
+        "max": 75610
+      },
+      "build_ms": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "verification_ms": {
+        "n": 3,
+        "median": 17230,
+        "min": 17111,
+        "max": 20012
+      },
+      "mixed_ms": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 12
+      },
+      "other_ms": {
+        "n": 3,
+        "median": 69,
+        "min": 42,
+        "max": 78
+      },
+      "busy_ms": {
+        "n": 3,
+        "median": 87906,
+        "min": 76773,
+        "max": 92867
+      },
+      "overlap_ms": {
+        "n": 3,
+        "median": 35,
+        "min": 27,
+        "max": 42
+      }
+    },
+    "6a-b02-keel": {
+      "accepted": 3,
+      "attempted": 3,
+      "timeouts": 0,
+      "tokens": {
+        "n": 3,
+        "median": 160889,
+        "min": 106209,
+        "max": 193379,
+        "per_verified": 153492.33333333334
+      },
+      "wall_ms": {
+        "n": 3,
+        "median": 79316.5,
+        "min": 66666.0,
+        "max": 86021.6,
+        "per_verified": 77334.7
+      },
+      "tool_calls": {
+        "n": 3,
+        "median": 16,
+        "min": 16,
+        "max": 19,
+        "per_verified": 17.0
+      },
+      "cache_read": {
+        "n": 3,
+        "median": 144929,
+        "min": 91885,
+        "max": 171553
+      },
+      "cache_write": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "retries": {
+        "n": 3,
+        "median": 1,
+        "min": 0,
+        "max": 1
+      },
+      "failed_commands": {
+        "n": 3,
+        "median": 1,
+        "min": 0,
+        "max": 1
+      },
+      "candidate_lookups": {
+        "n": 3,
+        "median": 1,
+        "min": 0,
+        "max": 3
+      },
+      "warm_ms": {
+        "n": 3,
+        "median": 180262.2,
+        "min": 173623.0,
+        "max": 180847.3
+      },
+      "accept_ms": {
+        "n": 3,
+        "median": 5801.0,
+        "min": 5677.8,
+        "max": 5825.5
+      },
+      "files": {
+        "n": 3,
+        "median": 2,
+        "min": 2,
+        "max": 2
+      },
+      "lines": {
+        "n": 3,
+        "median": 75,
+        "min": 47,
+        "max": 78
+      },
+      "model_ms": {
+        "n": 3,
+        "median": 74164,
+        "min": 62268,
+        "max": 75539
+      },
+      "build_ms": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "verification_ms": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "mixed_ms": {
+        "n": 3,
+        "median": 4568,
+        "min": 3816,
+        "max": 7894
+      },
+      "other_ms": {
+        "n": 3,
+        "median": 61,
+        "min": 57,
+        "max": 403
+      },
+      "busy_ms": {
+        "n": 3,
+        "median": 78746,
+        "min": 66095,
+        "max": 83779
+      },
+      "overlap_ms": {
+        "n": 3,
+        "median": 50,
+        "min": 43,
+        "max": 57
+      }
+    },
+    "6a-b02-phaser": {
+      "accepted": 3,
+      "attempted": 3,
+      "timeouts": 0,
+      "tokens": {
+        "n": 3,
+        "median": 92878,
+        "min": 44143,
+        "max": 137317,
+        "per_verified": 91446.0
+      },
+      "wall_ms": {
+        "n": 3,
+        "median": 106289.5,
+        "min": 72901.8,
+        "max": 111752.7,
+        "per_verified": 96981.33333333333
+      },
+      "tool_calls": {
+        "n": 3,
+        "median": 17,
+        "min": 13,
+        "max": 19,
+        "per_verified": 16.333333333333332
+      },
+      "cache_read": {
+        "n": 3,
+        "median": 79064,
+        "min": 32570,
+        "max": 120858
+      },
+      "cache_write": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "retries": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 1
+      },
+      "failed_commands": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 2
+      },
+      "candidate_lookups": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 5
+      },
+      "warm_ms": {
+        "n": 3,
+        "median": 9303.8,
+        "min": 9182.6,
+        "max": 9394.7
+      },
+      "accept_ms": {
+        "n": 3,
+        "median": 35682.3,
+        "min": 35595.3,
+        "max": 36124.8
+      },
+      "files": {
+        "n": 3,
+        "median": 2,
+        "min": 2,
+        "max": 2
+      },
+      "lines": {
+        "n": 3,
+        "median": 71,
+        "min": 44,
+        "max": 73
+      },
+      "model_ms": {
+        "n": 3,
+        "median": 83487,
+        "min": 54563,
+        "max": 92112
+      },
+      "build_ms": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "verification_ms": {
+        "n": 3,
+        "median": 19017,
+        "min": 9443,
+        "max": 21753
+      },
+      "mixed_ms": {
+        "n": 3,
+        "median": 62,
+        "min": 7,
+        "max": 8292
+      },
+      "other_ms": {
+        "n": 3,
+        "median": 131,
+        "min": 90,
+        "max": 477
+      },
+      "busy_ms": {
+        "n": 3,
+        "median": 105705,
+        "min": 72324,
+        "max": 111176
+      },
+      "overlap_ms": {
+        "n": 3,
+        "median": 74,
+        "min": 64,
+        "max": 91
+      }
+    },
+    "6a-b06-keel": {
+      "accepted": 3,
+      "attempted": 3,
+      "timeouts": 0,
+      "tokens": {
+        "n": 3,
+        "median": 49956,
+        "min": 36655,
+        "max": 56660,
+        "per_verified": 47757.0
+      },
+      "wall_ms": {
+        "n": 3,
+        "median": 47839.1,
+        "min": 42840.5,
+        "max": 76006.1,
+        "per_verified": 55561.9
+      },
+      "tool_calls": {
+        "n": 3,
+        "median": 12,
+        "min": 12,
+        "max": 12,
+        "per_verified": 12.0
+      },
+      "cache_read": {
+        "n": 3,
+        "median": 42812,
+        "min": 30237,
+        "max": 47936
+      },
+      "cache_write": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "retries": {
+        "n": 3,
+        "median": 1,
+        "min": 0,
+        "max": 1
+      },
+      "failed_commands": {
+        "n": 3,
+        "median": 2,
+        "min": 1,
+        "max": 3
+      },
+      "candidate_lookups": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "warm_ms": {
+        "n": 3,
+        "median": 175015.6,
+        "min": 173068.8,
+        "max": 176171.5
+      },
+      "accept_ms": {
+        "n": 3,
+        "median": 1893.8,
+        "min": 1785.3,
+        "max": 1957.0
+      },
+      "files": {
+        "n": 3,
+        "median": 3,
+        "min": 3,
+        "max": 3
+      },
+      "lines": {
+        "n": 3,
+        "median": 12,
+        "min": 12,
+        "max": 13
+      },
+      "model_ms": {
+        "n": 3,
+        "median": 43761,
+        "min": 38975,
+        "max": 68246
+      },
+      "build_ms": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "verification_ms": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "mixed_ms": {
+        "n": 3,
+        "median": 2880,
+        "min": 1916,
+        "max": 3522
+      },
+      "other_ms": {
+        "n": 3,
+        "median": 959,
+        "min": 38,
+        "max": 3299
+      },
+      "busy_ms": {
+        "n": 3,
+        "median": 47274,
+        "min": 41810,
+        "max": 74295
+      },
+      "overlap_ms": {
+        "n": 3,
+        "median": 47,
+        "min": 40,
+        "max": 130
+      }
+    },
+    "6a-b06-phaser": {
+      "accepted": 3,
+      "attempted": 3,
+      "timeouts": 0,
+      "tokens": {
+        "n": 3,
+        "median": 22804,
+        "min": 21613,
+        "max": 25715,
+        "per_verified": 23377.333333333332
+      },
+      "wall_ms": {
+        "n": 3,
+        "median": 40990.4,
+        "min": 36663.4,
+        "max": 46664.7,
+        "per_verified": 41439.5
+      },
+      "tool_calls": {
+        "n": 3,
+        "median": 7,
+        "min": 7,
+        "max": 9,
+        "per_verified": 7.666666666666667
+      },
+      "cache_read": {
+        "n": 3,
+        "median": 17185,
+        "min": 16335,
+        "max": 20138
+      },
+      "cache_write": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "retries": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "failed_commands": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "candidate_lookups": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "warm_ms": {
+        "n": 3,
+        "median": 9322.5,
+        "min": 9261.2,
+        "max": 28721.4
+      },
+      "accept_ms": {
+        "n": 3,
+        "median": 25488.2,
+        "min": 24649.5,
+        "max": 47178.6
+      },
+      "files": {
+        "n": 3,
+        "median": 2,
+        "min": 2,
+        "max": 2
+      },
+      "lines": {
+        "n": 3,
+        "median": 12,
+        "min": 12,
+        "max": 12
+      },
+      "model_ms": {
+        "n": 3,
+        "median": 29397,
+        "min": 27130,
+        "max": 29411
+      },
+      "build_ms": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "verification_ms": {
+        "n": 3,
+        "median": 10990,
+        "min": 8906,
+        "max": 16702
+      },
+      "mixed_ms": {
+        "n": 3,
+        "median": 10,
+        "min": 9,
+        "max": 17
+      },
+      "other_ms": {
+        "n": 3,
+        "median": 27,
+        "min": 19,
+        "max": 43
+      },
+      "busy_ms": {
+        "n": 3,
+        "median": 40424,
+        "min": 36070,
+        "max": 46121
+      },
+      "overlap_ms": {
+        "n": 3,
+        "median": 13,
+        "min": 7,
+        "max": 26
+      }
+    }
+  },
+  "measurements_complete": true
+}

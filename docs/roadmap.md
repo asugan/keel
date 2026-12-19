@@ -83,7 +83,7 @@ Prioritize the most expensive tasks observed in Phase 4. Command names below are
 
 ## Phase 6 — Comparative benchmarks
 
-[6A results](../bench/pilot/RESULTS.md): 18/18 slots reconciled, 17 accepted, one authentication failure. No overall ranking. Repeat [6A as v3](sprint-6a.md#v3--required-replication) before 6B. The replication must pass the measurement gate; 6B still requires separate budget and token policy approval.
+[6A v2](../bench/pilot/RESULTS.md): 17 accepted, one authentication failure. [6A v3](../bench/pilot/results-v3/RESULTS.md): 18/18 accepted and reviewed; upstream attribution remains unverified. No overall ranking. Next: [scenario authoring, API discovery and a separate build-cache experiment](sprint-6a-improvements.md). 6B still requires separate budget and token policy approval.
 
 Sprint plans: [6A — Keel vs Phaser pilot](sprint-6a.md) → [6B — four-engine comparison](sprint-6b.md) → [6C — sustained development and handoff](sprint-6c.md).
 
