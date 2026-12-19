@@ -1,6 +1,6 @@
 # After 6A v3 — Scenario authoring, API discovery and build time
 
-**Status: items 1–3 implemented; items 4–5 planned.** [Pilot findings](../bench/pilot/results-v3/RESULTS.md) · [Phase 6](roadmap.md#phase-6--comparative-benchmarks) · [6B](sprint-6b.md)
+**Status: items 1–4 implemented; item 5 planned.** [Pilot findings](../bench/pilot/results-v3/RESULTS.md) · [Phase 6](roadmap.md#phase-6--comparative-benchmarks) · [6B](sprint-6b.md)
 
 Goal: help a fresh agent write and verify a change without guessing state or searching the entire engine. Items 1–4 improve the game developer experience. Item 5 is a separate benchmark infrastructure experiment. Neither replaces independent proxy usage verification or authorizes a paid campaign.
 
@@ -49,8 +49,10 @@ None of these responses grew. The trade-off is less surrounding setup: see the [
 
 Evidence: B02 had one private-field error and one numeric type mismatch plus an unused import.
 
-- [ ] Link one small example from the animation topic. Show a simulation updating direction and clip start on a transition, a typed movement comparison, and the view reading an accessor or `pub(crate)` field. Keep gameplay in `Simulation`; rendering must not advance animation state.
-- [ ] **Accept when:** the example compiles natively and on wasm32. A `Session` test covers idle, direction change, stop and restart. Check representative frames offscreen with pixel tolerance, including repeated draws at the same tick. Follow the repository's render and browser checks for visual changes.
+- [x] Link one small example from the animation topic. Show a simulation updating direction and clip start on a transition, a typed movement comparison, and the view reading an accessor or `pub(crate)` field. Keep gameplay in `Simulation`; rendering must not advance animation state.
+- [x] **Accept when:** the example compiles natively and on wasm32. A `Session` test covers idle, direction change, stop and restart. Check representative frames offscreen with pixel tolerance, including repeated draws at the same tick. Follow the repository's render and browser checks for visual changes.
+
+The [mage example](../crates/keel-app/examples/mage.rs) is linked from `keel docs animation`. [Session and offscreen tests](../crates/keel-app/src/offscreen/mage_tests.rs) turn mid-run without resetting the clip, stop and restart. At six ticks, both draws on the same view must match the expected 24×24 sheet region within one level per channel. Checked on the default GPU and llvmpipe; Chrome rendered 60 frames each on WebGPU and WebGL2.
 
 ## 5. Separate experiment — Reuse dependency builds without sharing sessions
 

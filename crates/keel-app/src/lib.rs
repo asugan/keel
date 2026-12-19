@@ -46,6 +46,9 @@ mod audio;
 mod balance;
 mod config;
 mod headless;
+// Compile the real mage example into the native offscreen tests.
+#[cfg(all(test, not(target_arch = "wasm32")))]
+extern crate self as keel_app;
 #[cfg(not(target_arch = "wasm32"))]
 mod offscreen;
 mod pointer;

@@ -24,12 +24,22 @@ const FIELD: [f32; 2] = [160.0, 90.0];
 const RADIUS: f32 = 6.0;
 const SPEED: f32 = 48.0;
 
-struct Mage {
+pub(crate) struct Mage {
     position: [f32; 2],
     previous: [f32; 2],
     facing_left: bool,
     /// The tick the mage started running, while it runs.
     running_since: Option<u64>,
+}
+
+impl Mage {
+    fn facing_left(&self) -> bool {
+        self.facing_left
+    }
+
+    fn running_since(&self) -> Option<u64> {
+        self.running_since
+    }
 }
 
 impl Simulation for Mage {
@@ -48,7 +58,8 @@ impl Simulation for Mage {
     fn step(&mut self, tick: &mut Tick<'_>) {
         let input = tick.input;
         // Length 1, so diagonals are not faster.
-        let dir = geom::normalize([input.axis("left", "right"), input.axis("up", "down")]);
+        let dir: [f32; 2] =
+            geom::normalize([input.axis("left", "right"), input.axis("up", "down")]);
         self.previous = self.position;
         for axis in 0..2 {
             let p = self.position[axis] + dir[axis] * SPEED * tick.dt32();
@@ -57,6 +68,7 @@ impl Simulation for Mage {
         if dir[0] != 0.0 {
             self.facing_left = dir[0] < 0.0;
         }
+        // Turning changes the facing, not the run clock. Only a fresh run restarts it.
         self.running_since = match (dir != [0.0, 0.0], self.running_since) {
             (false, _) => None,
             (true, None) => Some(tick.index),
@@ -75,7 +87,7 @@ impl Simulation for Mage {
     }
 }
 
-struct View {
+pub(crate) struct View {
     idle: Clip,
     run: Clip,
 }
@@ -107,12 +119,12 @@ impl Game for View {
         d.clear(Color::from_srgb8(0x11, 0x12, 0x1E, 255));
         d.fit(FIELD);
         d.rect([0.0, 0.0], FIELD, Color::from_srgb8(0x22, 0x23, 0x37, 255));
-        let (clip, ms, name) = match mage.running_since {
+        let (clip, ms, name) = match mage.running_since() {
             Some(since) => (&self.run, frame.ms_since(since), "RUN"),
             None => (&self.idle, frame.ms(), "IDLE"),
         };
         let at = frame.lerp(mage.previous, mage.position);
-        d.sprite(clip.sprite(ms, at).flip_x(mage.facing_left));
+        d.sprite(clip.sprite(ms, at).flip_x(mage.facing_left()));
         let size = d.text(
             [4.0, 4.0],
             format_args!("{name} {}", clip.frame_at(ms)),

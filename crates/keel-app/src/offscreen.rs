@@ -10,6 +10,9 @@ use keel_render::{Gpu, OffscreenTarget, Painter};
 use crate::runner::render_error;
 use crate::{Config, Context, Frame, Game};
 
+#[cfg(test)]
+mod mage_tests;
+
 /// Creates `G` for `session`'s simulation, draws one frame of its current
 /// state at `config.width` × `config.height` pixels and saves it to `path`.
 /// Returns the adapter's name and any layout failure, keeping the capture.

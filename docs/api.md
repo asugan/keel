@@ -464,7 +464,7 @@ d.text([160.0 - width / 2.0, 4.0], score, 8.0, Color::WHITE);
 
 <!-- docs: animation ms_since -->
 
-`Frame::ms_since(&self, start: u64) -> u64` gives elapsed simulation milliseconds. Store the start tick in the simulation. See `sheet`, `clip`, `flip_x`.
+`Frame::ms_since(&self, start: u64) -> u64` counts simulation ms. See `sheet`, `clip`, `flip_x`, [mage](../crates/keel-app/examples/mage.rs).
 
 ```rust
 # use keel_app::{Clip, Draw, Frame, Simulation};
@@ -473,6 +473,8 @@ let elapsed = frame.ms_since(start_tick);
 d.sprite(run.sprite(elapsed, center).flip_x(facing_left));
 # }
 ```
+
+Run `cargo run -p keel-app --example mage` from the Keel checkout. Move with the arrow keys or WASD. Turning mirrors the sprite without restarting the run; releasing the keys returns to idle. The next run starts at frame zero. For a headless check, append `-- --scenario crates/keel-app/examples/mage.scenario --fields mage --at 10,11,41,61`.
 
 ### Load a sheet
 

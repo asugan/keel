@@ -92,6 +92,13 @@ fn sprite_lookups_return_only_the_requested_operation() {
         assert!(example.contains(usage) && example.lines().count() <= 3);
         assert!(!example.contains("# "));
     }
+    let animation = docs(&["animation"], 0);
+    assert!(
+        animation["summary"]
+            .as_str()
+            .unwrap()
+            .contains("crates/keel-app/examples/mage.rs")
+    );
     assert_eq!(docs(&["flp_x"], 2)["error_code"], "E102");
 }
 
