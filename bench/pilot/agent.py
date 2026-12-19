@@ -50,6 +50,14 @@ tmp = Path(tempfile.mkdtemp(prefix='pilot-tools-', dir='/tmp'))
 allow(tmp, rights.value)
 os.environ['TMPDIR'] = str(tmp)
 os.environ.pop('OLDPWD', None)
+# Do not consult host Git includes, credentials, ignore files or attributes.
+for key in list(os.environ):
+    if key.startswith('GIT_CONFIG'):
+        del os.environ[key]
+neutral = tmp / 'gitconfig'
+neutral.touch(mode=0o400)
+os.environ.update(GIT_CONFIG_GLOBAL=str(neutral), GIT_CONFIG_NOSYSTEM='1',
+                  GIT_ATTR_NOSYSTEM='1', XDG_CONFIG_HOME=str(tmp / 'config'))
 for path in ['/usr', '/etc', '/opt', '/sys', '/proc', '/var', '/run', home/'.nvm', home/'.rustup', home/'.local/share/pi-node']:
     if Path(path).exists():
         allow(path)
@@ -67,8 +75,12 @@ for name in ['AGENTS.md', 'models.json']:
         (config/name).symlink_to(original)
 if (work/'Cargo.toml').exists():
     engine = Path(str(work) + '-keel')
-    for name in ['Cargo.toml', 'Cargo.lock', 'crates', 'docs/api.md', 'docs/diagnostics.md', 'rust-toolchain.toml']:
-        allow(engine / name)
+    # Fail closed with a pre-v3 CLI rather than exposing study documents.
+    if set(p.name for p in engine.iterdir()) != {
+            'Cargo.toml', 'Cargo.lock', 'crates', 'docs', 'rust-toolchain.toml'} or {
+            p.name for p in (engine/'docs').iterdir()} != {'api.md', 'diagnostics.md'}:
+        raise SystemExit('Unexpected dependency inventory; rebuild the benchmark CLI')
+    allow(engine)
     allow(str(work) + '-bin')
 checked(libc.prctl(38, 1, 0, 0, 0))  # PR_SET_NO_NEW_PRIVS
 checked(libc.syscall(446, rules, 0))

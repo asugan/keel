@@ -16,6 +16,12 @@ def run(*args):
     subprocess.run(args, check=True)
 
 
+def reject(message):
+    # Reserve 65 for a measured pixel mismatch, not a browser or runner error.
+    print(message, file=sys.stderr)
+    raise SystemExit(65)
+
+
 def keel_build(samples):
     # Only the disposable engine copy is instrumented. Feed the recorded actions
     # to Session before drawing, replacing real time with an exact tick count.
@@ -66,7 +72,11 @@ if task == 'b02':
     regions = {'idle': 210, 'run-early': 252, 'run-late': 378, 'run-wrapped': 438,
                'left': 42, 'stopped-left': 168, 'restart': 360}
     for key, shot in zip(regions, capture(['img-' + key for key in regions])):
-        run('keel', 'image', 'compare', shot, f'accept/{key}.png', '--region', f'{regions[key]},240,60,60', '--tolerance', '1')
+        comparison = subprocess.run(['keel', 'image', 'compare', shot, f'accept/{key}.png',
+                                     '--region', f'{regions[key]},240,60,60', '--tolerance', '1'])
+        if comparison.returncode == 1:
+            reject(f'{shot}: unexpected sprite')
+        comparison.check_returncode()
 elif task == 'b01':
     # Identical player, enemy, score and coin after 60 steps; only lives differ.
     Path('accept/three.scenario').write_text('keel-scenario 1\nseed 1\nticks 60\n')
@@ -76,13 +86,15 @@ elif task == 'b01':
         crop = Image.open(shot).convert('RGB').crop((465, y*3-12, 495, y*3+12))
         red = sum(r > 150 and r > g*1.4 and r > b*1.4 for r,g,b in crop.getdata())
         if red < 648:
-            raise ValueError(f'{shot}: enemy missing ({red}/720 red pixels)')
+            reject(f'{shot}: enemy missing ({red}/720 red pixels)')
     difference = subprocess.run(['keel','image','compare',a,b,'--region','0,0,960,540','--tolerance','1'],capture_output=True,text=True)
-    if difference.returncode != 1 or json.loads(difference.stdout)['differing'] < 3:
-        raise ValueError('no visible lives change at tick 60')
+    if difference.returncode not in (0, 1):
+        difference.check_returncode()
+    if difference.returncode == 0 or json.loads(difference.stdout)['differing'] < 3:
+        reject('no visible lives change at tick 60')
 else:
     # At edge contact the yellow coin must still be in its original position.
     for shot in capture(['reported', 'below']):
         crop = Image.open(shot).convert('RGB').crop((711,261,729,279))
         if sum(max(abs(x-y) for x,y in zip(pixel,(242,201,76))) <= 1 for pixel in crop.getdata()) < 300:
-            raise ValueError(f'{shot}: coin moved on edge contact')
+            reject(f'{shot}: coin moved on edge contact')

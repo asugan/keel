@@ -5,6 +5,8 @@ keel-verify 1
 fmt: cargo fmt --all --check
 clippy: cargo clippy --all-targets -- -D warnings
 test: cargo test
+# Full-project benchmark copies intentionally omit bench/.
+pilot: sh -c 'test ! -d bench || python3 -B bench/pilot/test_pilot.py'
 wasm-render: cargo clippy -p keel-render --target wasm32-unknown-unknown -- -D warnings
 wasm-app: cargo clippy -p keel-app --target wasm32-unknown-unknown --lib --examples -- -D warnings
 scenario: cargo run -q -p keel-app --example mover -- --scenario crates/keel-app/examples/mover.scenario

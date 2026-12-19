@@ -1,6 +1,6 @@
 # Sprint 6B — Four-engine comparison
 
-Previous: [6A — pilot](sprint-6a.md) · Next: [6C — sustained development](sprint-6c.md)
+Blocked until [6A v3 replication](sprint-6a.md#v3--required-replication) passes its release gate. · Next: [6C — sustained development](sprint-6c.md)
 
 **Question:** For which changes does Keel reduce the cost of verified work, and what does the resulting game cost to run? Start only after the pilot protocol and budget are accepted.
 

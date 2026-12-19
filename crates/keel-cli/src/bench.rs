@@ -321,7 +321,7 @@ fn clear(work: &Path) -> Result<(), Diagnostic> {
 /// Replaces `work` with a copy of the project's files except those under
 /// `skip`, keeping its `target` directory.
 fn copy_project(root: &Path, work: &Path, skip: &str) -> Result<usize, Diagnostic> {
-    copy_listed(root, None, work, Some(skip))
+    copy_listed(root, None, work, Some(skip), &[])
 }
 
 /// Replaces `work` with the files git lists under `root/dir` (all of
@@ -332,6 +332,7 @@ fn copy_listed(
     dir: Option<&str>,
     work: &Path,
     skip: Option<&str>,
+    paths: &[&str],
 ) -> Result<usize, Diagnostic> {
     let write = write_error;
     clear(work)?;
@@ -342,7 +343,9 @@ fn copy_listed(
         "--others",
         "--exclude-standard",
     ];
-    args.extend(dir.iter().flat_map(|d| ["--", *d]));
+    args.push("--");
+    args.extend(dir);
+    args.extend_from_slice(paths);
     let listed = git(root, &args, Code::BAD_TASK)?;
     let prefix = dir.map(|d| format!("{}/", d.trim_end_matches('/')));
     let mut copied = 0;
@@ -510,7 +513,22 @@ impl Workspace {
                         work.display()
                     ),
                 );
-                copy_project(&root, &engine, &skip)?;
+                // Make the whole dependency searchable without exposing study
+                // plans, previous results or the repository's agent instructions.
+                copy_listed(
+                    &root,
+                    None,
+                    &engine,
+                    Some(&skip),
+                    &[
+                        "Cargo.toml",
+                        "Cargo.lock",
+                        "rust-toolchain.toml",
+                        "crates",
+                        "docs/api.md",
+                        "docs/diagnostics.md",
+                    ],
+                )?;
                 clear(&work)?;
                 let files = crate::new::generate(&work, name, &engine)
                     .map_err(|err| Diagnostic::new(Code::BAD_TASK, err.message))?;
@@ -533,7 +551,7 @@ impl Workspace {
                     verbose,
                     format!("copying starter {name} to {}", work.display()),
                 );
-                (copy_listed(&root, Some(&relative), &work, None)?, None)
+                (copy_listed(&root, Some(&relative), &work, None, &[])?, None)
             }
         };
         // The binary under test, not whatever `keel` is installed.

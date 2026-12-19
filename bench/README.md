@@ -19,7 +19,7 @@ Run one benchmark at a time: separate invocations have separate budgets. Buildin
 
 ## What a run does
 
-1. **Copy.** Every tracked and untracked, not ignored, file of the project except this `bench/` directory goes to the work directory (`$TMPDIR/keel-bench/TASK`, or `--work`). Its `target/` is kept between runs so builds stay warm. For a task with a `project` file the copy goes to `WORK-keel` instead, and the work directory gets a game from `keel new NAME` that depends on that copy: the agent works on a game, and the engine it can see has no tasks in it. `setup.patch` is applied next, and this `keel` binary is copied to `WORK-bin`, which is first on `PATH` for the warm-up, the agent and acceptance, so `keel verify` is the revision under test, not an installed one.
+1. **Copy.** Every tracked and untracked, not ignored, file of the project except this `bench/` directory goes to the work directory (`$TMPDIR/keel-bench/TASK`, or `--work`). Its `target/` is kept between runs so builds stay warm. For `project` = `keel new NAME`, `WORK-keel` contains the crates, Cargo workspace files, Rust toolchain and API/diagnostics docs only. The work directory gets a game depending on that searchable copy, without benchmark plans or results. `setup.patch` is applied next, and this `keel` binary is copied to `WORK-bin`, which is first on `PATH` for the warm-up, the agent and acceptance, so `keel verify` is the revision under test, not an installed one.
 2. **Warm up.** `keel verify` runs once in the copy. It compiles everything the agent's own checks need, so the agent's time is not dominated by a cold build. Its report is saved as `before`; for a bug-fix task it shows the failure the agent has to find. Then the copy becomes a git repository with a single commit, so the history shows no hint and files the first build settles (a new game's `Cargo.lock`) are not counted as the agent's. That commit is also `refs/bench/start`; its tree hash, `start_tree`, is the same for the same starting files.
 3. **Agent.** `pi -p` runs the prompt in the copy with a new session under the run directory and without extensions, skills, prompt templates or MCP: four tools (`read`, `bash`, `edit`, `write`) plus the global and project `AGENTS.md`. `DISPLAY`, `WAYLAND_DISPLAY` and the variables of a parent pi session are removed. The agent gets `--timeout` seconds (default 1800).
 4. **Accept.** All changes are staged and saved as `changes.diff`. The task's `accept.verify` and `accept/` are copied in and run with the `keel` binary that started the run, not the agent's copy.
@@ -30,6 +30,8 @@ Stdout gets one JSON line: accepted or not, the failed acceptance checks, tokens
 `--max-tokens N` is an optional **soft stop**, not a spending guarantee. Every two seconds and again on exit the runner sums usage from readable Pi sessions, cache reads included. Over N means `token_limit` (E511), even for a passing diff. Delayed writes, incomplete logs and calls already in flight can exceed N. See the [6A preflight](pilot/README.md) before launching scored runs.
 
 The run directory (`target/keel/bench/TASK/UNIX_TIME`, or `--out`) holds `trace.json`, `session/*.jsonl` (the full conversation), `agent.out` (the final answer), `agent.err`, `before.log`, `accept.log` and `changes.diff`.
+
+The generic trace's `retries` is a heuristic, not a verified count. The [6A v3 protocol](pilot/README.md) reviews failed calls independently of the edit tool, audits every response and separates infrastructure failures from game results.
 
 ## A task
 
