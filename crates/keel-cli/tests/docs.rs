@@ -65,6 +65,37 @@ fn scenario_is_discoverable_and_preserves_file_comments_and_newlines() {
 }
 
 #[test]
+fn sprite_lookups_return_only_the_requested_operation() {
+    for (alias, topic, signature, usage) in [
+        (
+            "Frame::ms_since",
+            "animation",
+            "Frame::ms_since",
+            "frame.ms_since(start_tick)",
+        ),
+        ("sheet!", "sheet", "Context::add_sheet", "ctx.add_sheet("),
+        ("Sheet::clip", "clip", "Sheet::clip", "mage.clip("),
+        ("Clip::sprite", "clip", "Clip::sprite", "run.sprite("),
+        ("Sprite::new", "sprite", "Sprite::new", "Sprite::new("),
+        (
+            "sprite.flip_x",
+            "flip_x",
+            "Sprite::flip_x",
+            "sprite.flip_x(",
+        ),
+    ] {
+        let report = docs(&[alias, "--example"], 0);
+        assert_eq!(report["topic"], topic);
+        let summary = report["summary"].as_str().unwrap();
+        assert!(summary.contains(signature) && summary.contains("See `"));
+        let example = report["example"].as_str().unwrap();
+        assert!(example.contains(usage) && example.lines().count() <= 3);
+        assert!(!example.contains("# "));
+    }
+    assert_eq!(docs(&["flp_x"], 2)["error_code"], "E102");
+}
+
+#[test]
 fn typos_suggest_a_topic_and_bad_flags_fail() {
     let err = docs(&["camrea"], 2);
     assert_eq!(err["error_code"], "E102");

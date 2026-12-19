@@ -45,12 +45,10 @@ pub fn command(args: &[&str]) -> Result<Output, Diagnostic> {
         [query] | [query, "--example"] if !query.starts_with('-') => {
             let qualified = query.trim_end_matches('!').to_ascii_lowercase();
             let key = qualified.rsplit([':', '.']).next().unwrap();
-            let topic = topics()
-                .find(|t| {
-                    t.keys
-                        .split_whitespace()
-                        .any(|k| k == qualified || k == key)
-                })
+            // Prefer an explicit method alias (Clip::sprite) over a bare topic (sprite).
+            let topic = [qualified.as_str(), key]
+                .into_iter()
+                .find_map(|name| topics().find(|t| t.keys.split_whitespace().any(|k| k == name)))
                 .ok_or_else(|| {
                     let hint = suggest(key, topics().flat_map(|t| t.keys.split_whitespace()))
                         .map_or_else(

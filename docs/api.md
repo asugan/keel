@@ -462,9 +462,48 @@ d.text([160.0 - width / 2.0, 4.0], score, 8.0, Color::WHITE);
 
 ## Sprite sheets and animation
 
-<!-- docs: animation sheet sheets add_sheet clip aseprite ms_since -->
+<!-- docs: animation ms_since -->
 
-Load `ctx.add_sheet(sheet!("mage"))?` and `sheet.clip("run")?` in `Game::new`. Draw `d.sprite(clip.sprite(frame.ms_since(start_tick), center))` with simulation time in milliseconds.
+`Frame::ms_since(&self, start: u64) -> u64` gives elapsed simulation milliseconds. Store the start tick in the simulation. See `sheet`, `clip`, `flip_x`.
+
+```rust
+# use keel_app::{Clip, Draw, Frame, Simulation};
+# fn draw<S: Simulation>(d: &mut Draw<'_>, frame: &Frame<'_, S>, run: &Clip, start_tick: u64, center: [f32; 2], facing_left: bool) {
+let elapsed = frame.ms_since(start_tick);
+d.sprite(run.sprite(elapsed, center).flip_x(facing_left));
+# }
+```
+
+### Load a sheet
+
+<!-- docs: sheet sheets add_sheet aseprite -->
+
+`Context::add_sheet(&mut self, file: SheetFile) -> Result<Sheet, Diagnostic>` loads a PNG and Aseprite JSON in `Game::new`. Use `sheet!("mage")` for `assets/sprites`. See `clip`.
+
+```rust
+# use keel_app::{Context, Diagnostic, sheet};
+# fn load(ctx: &mut Context<'_>) -> Result<(), Diagnostic> {
+let mage = ctx.add_sheet(sheet!("mage", "examples/assets/sprites"))?;
+# Ok(())
+# }
+```
+
+### Select a clip
+
+<!-- docs: clip sheet::clip clip::sprite clip.sprite -->
+
+`Sheet::clip(&self, name: &str) -> Result<Clip, Diagnostic>` looks up a tag once. `Clip::sprite(&self, ms: u64, position: [f32; 2]) -> Sprite` centres the frame. See `animation`.
+
+```rust
+# use keel_app::{Diagnostic, Sheet};
+# fn sample(mage: &Sheet) -> Result<(), Diagnostic> {
+let run = mage.clip("run")?;
+let first = run.sprite(0, [80.0, 45.0]);
+# Ok(())
+# }
+```
+
+### Complete animated view
 
 A sprite sheet is two files in `assets/sprites/`: `mage.png` and `mage.json`, exported together from Aseprite as **JSON Array** with tags (see [asset-pipeline.md](asset-pipeline.md); any tool that writes the same fields works). Each frame has a pixel rectangle and a duration in milliseconds; each tag is a named clip of consecutive frames, played forward and looped.
 
@@ -517,7 +556,33 @@ impl Game for View {
 
 ### Images
 
-<!-- docs: sprite sprites image images png add_png add_texture texture frame_at with_region flip_x -->
+<!-- docs: sprite sprites sprite::new -->
+
+`Sprite::new(texture: TextureId, position: [f32; 2], size: [f32; 2]) -> Sprite` uses the top left by default. See `image`, `flip_x`, `clip`.
+
+```rust
+# use keel_app::{Draw, Sprite, TextureId};
+# fn draw(d: &mut Draw<'_>, texture: TextureId) {
+d.sprite(Sprite::new(texture, [8.0, 4.0], [16.0, 16.0]));
+# }
+```
+
+### Mirror a sprite
+
+<!-- docs: flip_x -->
+
+`Sprite::flip_x(self, mirrored: bool) -> Self` sets horizontal mirroring, not a toggle. See `sprite`, `animation`.
+
+```rust
+# use keel_app::{Draw, Sprite};
+# fn draw(d: &mut Draw<'_>, sprite: Sprite, facing_left: bool) {
+d.sprite(sprite.flip_x(facing_left));
+# }
+```
+
+### Load and draw an image
+
+<!-- docs: image images png add_png add_texture texture frame_at with_region -->
 
 Load `ctx.add_png(bytes, Filter::Nearest)?` in `Game::new`. Draw `d.sprite(Sprite::new(texture, top_left, size))`. Use `with_region` for a source rectangle in pixels and `flip_x(true)` to mirror it.
 

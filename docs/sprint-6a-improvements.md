@@ -1,6 +1,6 @@
 # After 6A v3 — Scenario authoring, API discovery and build time
 
-**Status: items 1–2 implemented; items 3–5 planned.** [Pilot findings](../bench/pilot/results-v3/RESULTS.md) · [Phase 6](roadmap.md#phase-6--comparative-benchmarks) · [6B](sprint-6b.md)
+**Status: items 1–3 implemented; items 4–5 planned.** [Pilot findings](../bench/pilot/results-v3/RESULTS.md) · [Phase 6](roadmap.md#phase-6--comparative-benchmarks) · [6B](sprint-6b.md)
 
 Goal: help a fresh agent write and verify a change without guessing state or searching the entire engine. Items 1–4 improve the game developer experience. Item 5 is a separate benchmark infrastructure experiment. Neither replaces independent proxy usage verification or authorizes a paid campaign.
 
@@ -29,9 +29,21 @@ Local baseline vs candidate (`keel new coin-game --no-git`, same checkout path, 
 
 Evidence: slots 10 and 15 read broad API material. More cache reads are a symptom, not proof that docs caused the gap.
 
-- [ ] Measure the current `keel docs animation --example`, `sheet`, `clip`, `sprite` and `flip_x` responses before changing `docs/api.md` or `crates/keel-cli/src/docs.rs`. Reuse existing topic search and aliases.
-- [ ] Split unrelated material only where needed. Return the relevant signature, a minimal tested example and a pointer to related topics. Keep the full reference available on demand.
-- [ ] **Accept when:** offline lookup tests cover aliases, unknown topics and example compilation. Compare response sizes on identical queries and report both improvements and regressions. No full-reference dump for a single operation.
+- [x] Measure the current `keel docs animation --example`, `sheet`, `clip`, `sprite` and `flip_x` responses before changing `docs/api.md` or `crates/keel-cli/src/docs.rs`. Reuse existing topic search and aliases.
+- [x] Split unrelated material only where needed. Return the relevant signature, a minimal tested example and a pointer to related topics. Keep the full reference available on demand.
+- [x] **Accept when:** offline lookup tests cover aliases, unknown topics and example compilation. Compare response sizes on identical queries and report both improvements and regressions. No full-reference dump for a single operation.
+
+`target/debug/keel docs TOPIC [--example]` stdout bytes including newline, before (a29bd70) → after, same checkout and CLI version:
+
+| Topic | Summary | With `--example` |
+| --- | ---: | ---: |
+| `animation` | 280 → 248 | 1,344 → 362 |
+| `sheet` | 280 → 271 | 1,344 → 357 |
+| `clip` | 280 → 268 | 1,344 → 353 |
+| `sprite` | 290 → 232 | 1,341 → 302 |
+| `flip_x` | 290 → 206 | 1,341 → 256 |
+
+None of these responses grew. The trade-off is less surrounding setup: see the [complete animated view](api.md#complete-animated-view) or `keel docs image --example` for loading and drawing a texture. The topic index now lists more entries. These are byte counts, not measured token savings.
 
 ## 4. P1 — Provide an executable simulation-to-view animation example
 
